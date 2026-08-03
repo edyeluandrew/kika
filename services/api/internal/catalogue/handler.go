@@ -133,9 +133,21 @@ func (h *Handler) ListGenres(c *gin.Context) {
 }
 
 func (h *Handler) SyncTMDB(c *gin.Context) {
-	result, err := h.service.SyncTMDB(c.Request.Context())
+	result, err := h.service.BulkPopulateCatalogue(c.Request.Context())
 	if err != nil {
 		platform.Fail(c, http.StatusBadGateway, "PROVIDER_UNAVAILABLE", "TMDB sync failed.", gin.H{
+			"message": err.Error(),
+		})
+		return
+	}
+	platform.Success(c, http.StatusOK, result)
+}
+
+func (h *Handler) SyncWatchmode(c *gin.Context) {
+	region := c.DefaultQuery("region", "US")
+	result, err := h.service.SyncWatchmodeAvailability(c.Request.Context(), region, queryInt(c, "limit", 40))
+	if err != nil {
+		platform.Fail(c, http.StatusBadGateway, "PROVIDER_UNAVAILABLE", "Watchmode sync failed.", gin.H{
 			"message": err.Error(),
 		})
 		return

@@ -14,23 +14,26 @@ import (
 	"github.com/kika-app/kika/services/api/internal/database/sqlc"
 	"github.com/kika-app/kika/services/api/internal/providers"
 	"github.com/kika-app/kika/services/api/internal/providers/tmdb"
+	"github.com/kika-app/kika/services/api/internal/providers/watchmode"
 	"github.com/kika-app/kika/services/api/internal/providers/youtube"
 )
 
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
-	tmdb    *tmdb.Connector
-	youtube *youtube.Connector
-	seedMu  sync.Mutex
+	pool      *pgxpool.Pool
+	queries   *sqlc.Queries
+	tmdb      *tmdb.Connector
+	youtube   *youtube.Connector
+	watchmode *watchmode.Connector
+	seedMu    sync.Mutex
 }
 
-func NewService(pool *pgxpool.Pool, tmdbAPIKey, youtubeAPIKey string) *Service {
+func NewService(pool *pgxpool.Pool, tmdbAPIKey, youtubeAPIKey, watchmodeAPIKey string) *Service {
 	return &Service{
-		pool:    pool,
-		queries: sqlc.New(pool),
-		tmdb:    tmdb.NewConnector(tmdbAPIKey),
-		youtube: youtube.NewConnector(youtubeAPIKey),
+		pool:      pool,
+		queries:   sqlc.New(pool),
+		tmdb:      tmdb.NewConnector(tmdbAPIKey),
+		youtube:   youtube.NewConnector(youtubeAPIKey),
+		watchmode: watchmode.NewConnector(watchmodeAPIKey),
 	}
 }
 
@@ -367,6 +370,62 @@ func (s *Service) EnsureSeeded(ctx context.Context) error {
 
 	_, err = s.SyncTMDB(ctx)
 	return err
+}
+
+// BulkPopulateCatalogue grows the TMDB catalogue in the background until target size.
+func (s *Service) BulkPopulateCatalogue(ctx context.Context) (*SyncResult, error) {
+	if strings.TrimSpace(s.tmdb.APIKey()) == "" {
+		return &SyncResult{Message: "TMDB_API_KEY is not configured"}, nil
+	}
+
+	const targetCatalogueSize int64 = 800
+	const maxBatches = 8
+
+	s.seedMu.Lock()
+	defer s.seedMu.Unlock()
+
+	count, err := s.queries.CountMovies(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if count < 150 {
+		if provider, providerErr := s.queries.GetProviderByCode(ctx, "tmdb"); providerErr == nil {
+			_, _ = s.queries.UpsertProviderSyncCursor(ctx, sqlc.UpsertProviderSyncCursorParams{
+				ProviderID:  provider.ID,
+				CursorValue: "popular:1",
+				LastStatus:  "RESET",
+				LastError:   nil,
+			})
+		}
+	}
+
+	totalImported := 0
+	totalUpdated := 0
+	totalErrors := 0
+	for batch := 0; batch < maxBatches && count < targetCatalogueSize; batch++ {
+		result, syncErr := s.SyncTMDB(ctx)
+		if syncErr != nil {
+			return nil, syncErr
+		}
+		totalImported += result.Imported
+		totalUpdated += result.Updated
+		totalErrors += result.Errors
+		if result.Imported+result.Updated == 0 {
+			break
+		}
+		count, err = s.queries.CountMovies(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &SyncResult{
+		Imported: totalImported,
+		Updated:  totalUpdated,
+		Errors:   totalErrors,
+		Message:  fmt.Sprintf("Catalogue now has %d movies (imported %d, updated %d)", count, totalImported, totalUpdated),
+	}, nil
 }
 
 func (s *Service) upsertImportedMovie(ctx context.Context, movie providers.ImportedMovie, genreIDs map[int]pgtype.UUID) error {

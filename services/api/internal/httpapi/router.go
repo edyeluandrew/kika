@@ -34,17 +34,24 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 		Secure: cfg.CookieSecure,
 		Domain: cfg.CookieDomain,
 	})
-	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey, cfg.YouTubeAPIKey)
+	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey, cfg.YouTubeAPIKey, cfg.WatchmodeAPIKey)
 	catalogueHandler := catalogue.NewHandler(catalogueService)
 
 	go func() {
-		seedCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		seedCtx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		defer cancel()
-		if err := catalogueService.EnsureSeeded(seedCtx); err != nil {
-			logger.Warn("catalogue_auto_seed_failed", "error", err.Error())
-			return
+		if result, err := catalogueService.BulkPopulateCatalogue(seedCtx); err != nil {
+			logger.Warn("catalogue_bulk_populate_failed", "error", err.Error())
+		} else {
+			logger.Info("catalogue_bulk_populate_ready", "message", result.Message)
 		}
-		logger.Info("catalogue_auto_seed_ready")
+		if cfg.WatchmodeAPIKey != "" {
+			if result, err := catalogueService.SyncWatchmodeAvailability(seedCtx, "US", 40); err != nil {
+				logger.Warn("watchmode_sync_failed", "error", err.Error())
+			} else {
+				logger.Info("watchmode_sync_ready", "message", result.Message)
+			}
+		}
 	}()
 
 	router.GET("/health", healthHandler.Health)
@@ -82,6 +89,7 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	admin.Use(middleware.RequireAuth(tokenManager), middleware.RequireAdmin(authService))
 	{
 		admin.POST("/catalogue/sync", catalogueHandler.SyncTMDB)
+		admin.POST("/catalogue/watchmode-sync", catalogueHandler.SyncWatchmode)
 		admin.GET("/youtube/channels", catalogueHandler.ListYouTubeChannels)
 		admin.POST("/youtube/channels", catalogueHandler.AddYouTubeChannel)
 		admin.POST("/youtube/channels/:id/ingest", catalogueHandler.IngestYouTubeChannel)

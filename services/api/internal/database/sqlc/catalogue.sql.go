@@ -707,6 +707,51 @@ func (q *Queries) ListMovieSources(ctx context.Context, arg ListMovieSourcesPara
 	return items, nil
 }
 
+const listMoviesNeedingAvailability = `-- name: ListMoviesNeedingAvailability :many
+SELECT id, tmdb_id, title
+FROM movies
+WHERE deleted_at IS NULL
+  AND is_published = TRUE
+  AND tmdb_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM movie_sources ms
+    JOIN content_providers cp ON cp.id = ms.provider_id
+    WHERE ms.movie_id = movies.id
+      AND ms.deleted_at IS NULL
+      AND cp.code = 'watchmode'
+      AND ms.verification_status = 'PUBLISHED'
+  )
+ORDER BY popularity DESC
+LIMIT $1
+`
+
+type ListMoviesNeedingAvailabilityRow struct {
+	ID     pgtype.UUID `json:"id"`
+	TmdbID *int64      `json:"tmdb_id"`
+	Title  string      `json:"title"`
+}
+
+func (q *Queries) ListMoviesNeedingAvailability(ctx context.Context, pageLimit int32) ([]ListMoviesNeedingAvailabilityRow, error) {
+	rows, err := q.db.Query(ctx, listMoviesNeedingAvailability, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMoviesNeedingAvailabilityRow{}
+	for rows.Next() {
+		var i ListMoviesNeedingAvailabilityRow
+		if err := rows.Scan(&i.ID, &i.TmdbID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingMovieSources = `-- name: ListPendingMovieSources :many
 SELECT
     ms.id,

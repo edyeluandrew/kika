@@ -40,6 +40,16 @@ export default function MovieDetailPage() {
     );
   }, [movie]);
 
+  const externalSources = useMemo(() => {
+    if (!movie) return [];
+    return movie.sources.filter(
+      (source) =>
+        source.verificationStatus === "PUBLISHED" &&
+        source.playbackMode === "EXTERNAL" &&
+        Boolean(source.externalUrl),
+    );
+  }, [movie]);
+
   async function onAttachYouTube(event: FormEvent) {
     event.preventDefault();
     if (!movie) return;
@@ -168,50 +178,58 @@ export default function MovieDetailPage() {
           ) : null}
 
           <div className="mt-10">
-            <h2 className="text-lg text-[var(--sand)]">Sources</h2>
+            <h2 className="text-lg text-[var(--sand)]">Where to watch</h2>
             <p className="mt-1 text-sm text-[color:rgba(247,243,236,0.55)]">
-              Catalogue metadata comes from TMDB. Playable options (like YouTube) are attached
-              separately.
+              Titles come from TMDB. Watch links come from authentic providers (Watchmode) when
+              available.
             </p>
-            {movie.sources.length === 0 ? (
-              <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
-                No published sources yet.
-              </p>
-            ) : (
-              <ul className="mt-3 space-y-2 text-sm text-[var(--paper)]">
-                {movie.sources.map((source) => (
-                  <li key={source.id}>
-                    {source.providerName}
-                    {source.sourceTitle ? ` · ${source.sourceTitle}` : ""} · {source.playbackMode} ·{" "}
-                    {source.verificationStatus}
-                  </li>
+            {externalSources.length > 0 ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {externalSources.map((source) => (
+                  <a
+                    key={source.id}
+                    href={source.externalUrl || "#"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-md border border-[color:rgba(247,243,236,0.25)] px-4 py-2 text-sm text-[var(--paper)] hover:border-[var(--amber)]"
+                  >
+                    {source.sourceTitle || source.providerName}
+                  </a>
                 ))}
-              </ul>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
+                No streaming links yet. Admins can sync Watchmode availability.
+              </p>
             )}
           </div>
 
           {user?.role === "ADMIN" ? (
-            <form onSubmit={onAttachYouTube} className="mt-8 space-y-3">
-              <h3 className="text-sm text-[var(--sand)]">Add YouTube source</h3>
-              <div className="flex flex-col gap-3 md:flex-row">
-                <input
-                  value={youtubeUrl}
-                  onChange={(event) => setYoutubeUrl(event.target.value)}
-                  placeholder="Paste YouTube URL or video ID"
-                  className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
-                  required
-                />
-                <button
-                  type="submit"
-                  disabled={attaching}
-                  className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
-                >
-                  {attaching ? "Adding…" : "Add & publish"}
-                </button>
-              </div>
-              {sourceMessage ? <p className="text-sm text-[var(--teal)]">{sourceMessage}</p> : null}
-              {error ? <p className="text-sm text-red-200">{error}</p> : null}
-            </form>
+            <details className="mt-8">
+              <summary className="cursor-pointer text-sm text-[color:rgba(247,243,236,0.55)]">
+                Advanced: attach YouTube embed (usually trailers)
+              </summary>
+              <form onSubmit={onAttachYouTube} className="mt-3 space-y-3">
+                <div className="flex flex-col gap-3 md:flex-row">
+                  <input
+                    value={youtubeUrl}
+                    onChange={(event) => setYoutubeUrl(event.target.value)}
+                    placeholder="Paste YouTube URL or video ID"
+                    className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={attaching}
+                    className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm text-[var(--paper)] disabled:opacity-60"
+                  >
+                    {attaching ? "Adding…" : "Add YouTube"}
+                  </button>
+                </div>
+                {sourceMessage ? <p className="text-sm text-[var(--teal)]">{sourceMessage}</p> : null}
+                {error ? <p className="text-sm text-red-200">{error}</p> : null}
+              </form>
+            </details>
           ) : null}
         </section>
       </div>

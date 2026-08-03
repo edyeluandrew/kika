@@ -20,7 +20,8 @@ const (
 	posterSize       = "w500"
 	backdropSize     = "w1280"
 	httpTimeout      = 20 * time.Second
-	defaultPageLimit = 10
+	// ~20 results/page → 25 pages ≈ 500 titles per sync batch.
+	defaultPageLimit = 25
 )
 
 type Connector struct {
@@ -50,30 +51,107 @@ func (c *Connector) FetchChanges(ctx context.Context, cursor string) ([]provider
 		return nil, cursor, fmt.Errorf("TMDB_API_KEY is not configured")
 	}
 
-	startPage := 1
-	if cursor != "" {
-		if parsed, err := strconv.Atoi(cursor); err == nil && parsed > 0 {
-			startPage = parsed
-		}
-	}
-
+	listPath, startPage := parseTMDBCursor(cursor)
 	var all []providers.ImportedMovie
 	lastPage := startPage
 
 	for page := startPage; page < startPage+c.pages; page++ {
-		movies, totalPages, err := c.fetchPopularPage(ctx, page)
+		movies, totalPages, err := c.fetchListPage(ctx, listPath, page)
 		if err != nil {
-			return all, strconv.Itoa(page), err
+			return all, formatTMDBCursor(listPath, page), err
 		}
 		all = append(all, movies...)
 		lastPage = page
 		if page >= totalPages {
-			break
+			// Rotate to the next TMDB list so bulk seed keeps growing.
+			nextPath := nextTMDBList(listPath)
+			if nextPath == listPath {
+				return all, formatTMDBCursor(listPath, page), nil
+			}
+			return all, formatTMDBCursor(nextPath, 1), nil
 		}
 	}
 
-	nextCursor := strconv.Itoa(lastPage + 1)
-	return all, nextCursor, nil
+	return all, formatTMDBCursor(listPath, lastPage+1), nil
+}
+
+func parseTMDBCursor(cursor string) (listPath string, page int) {
+	listPath = "/movie/popular"
+	page = 1
+	cursor = strings.TrimSpace(cursor)
+	if cursor == "" {
+		return listPath, page
+	}
+	parts := strings.Split(cursor, ":")
+	if len(parts) == 1 {
+		if parsed, err := strconv.Atoi(parts[0]); err == nil && parsed > 0 {
+			return listPath, parsed
+		}
+		return listPath, 1
+	}
+	switch parts[0] {
+	case "popular":
+		listPath = "/movie/popular"
+	case "top_rated":
+		listPath = "/movie/top_rated"
+	case "now_playing":
+		listPath = "/movie/now_playing"
+	case "upcoming":
+		listPath = "/movie/upcoming"
+	}
+	if parsed, err := strconv.Atoi(parts[1]); err == nil && parsed > 0 {
+		page = parsed
+	}
+	return listPath, page
+}
+
+func formatTMDBCursor(listPath string, page int) string {
+	name := "popular"
+	switch listPath {
+	case "/movie/top_rated":
+		name = "top_rated"
+	case "/movie/now_playing":
+		name = "now_playing"
+	case "/movie/upcoming":
+		name = "upcoming"
+	}
+	return fmt.Sprintf("%s:%d", name, page)
+}
+
+func nextTMDBList(listPath string) string {
+	switch listPath {
+	case "/movie/popular":
+		return "/movie/top_rated"
+	case "/movie/top_rated":
+		return "/movie/now_playing"
+	case "/movie/now_playing":
+		return "/movie/upcoming"
+	default:
+		return "/movie/popular"
+	}
+}
+
+func (c *Connector) fetchListPage(ctx context.Context, listPath string, page int) ([]providers.ImportedMovie, int, error) {
+	var payload struct {
+		Page       int         `json:"page"`
+		TotalPages int         `json:"total_pages"`
+		Results    []tmdbMovie `json:"results"`
+	}
+	values := url.Values{}
+	values.Set("page", strconv.Itoa(page))
+	if err := c.getJSON(ctx, listPath, values, &payload); err != nil {
+		return nil, 0, err
+	}
+
+	out := make([]providers.ImportedMovie, 0, len(payload.Results))
+	for _, item := range payload.Results {
+		out = append(out, mapMovie(item))
+	}
+	return out, payload.TotalPages, nil
+}
+
+func (c *Connector) fetchPopularPage(ctx context.Context, page int) ([]providers.ImportedMovie, int, error) {
+	return c.fetchListPage(ctx, "/movie/popular", page)
 }
 
 func (c *Connector) FetchMovie(ctx context.Context, providerContentID string) (*providers.ImportedMovie, error) {
@@ -128,25 +206,6 @@ func (c *Connector) FetchGenres(ctx context.Context) ([]tmdbGenre, error) {
 		return nil, err
 	}
 	return payload.Genres, nil
-}
-
-func (c *Connector) fetchPopularPage(ctx context.Context, page int) ([]providers.ImportedMovie, int, error) {
-	var payload struct {
-		Page         int         `json:"page"`
-		TotalPages   int         `json:"total_pages"`
-		Results      []tmdbMovie `json:"results"`
-	}
-	values := url.Values{}
-	values.Set("page", strconv.Itoa(page))
-	if err := c.getJSON(ctx, "/movie/popular", values, &payload); err != nil {
-		return nil, 0, err
-	}
-
-	out := make([]providers.ImportedMovie, 0, len(payload.Results))
-	for _, item := range payload.Results {
-		out = append(out, mapMovie(item))
-	}
-	return out, payload.TotalPages, nil
 }
 
 func (c *Connector) getJSON(ctx context.Context, path string, values url.Values, dest any) error {

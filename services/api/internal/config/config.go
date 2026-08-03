@@ -31,8 +31,9 @@ type Config struct {
 	AuthRateLimitPerMinute int
 	AdminEmails            []string
 
-	TMDBAPIKey    string
-	YouTubeAPIKey string
+	TMDBAPIKey      string
+	YouTubeAPIKey   string
+	WatchmodeAPIKey string
 }
 
 // Load reads environment variables, optionally from a .env file, and validates them.
@@ -59,6 +60,7 @@ func Load() (*Config, error) {
 		AdminEmails:            splitCSV(getString("ADMIN_EMAILS", "")),
 		TMDBAPIKey:             strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
 		YouTubeAPIKey:          strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY")),
+		WatchmodeAPIKey:        strings.TrimSpace(os.Getenv("WATCHMODE_API_KEY")),
 	}
 
 	// Render/Heroku inject PORT — prefer it when present.

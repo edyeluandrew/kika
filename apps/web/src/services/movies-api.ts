@@ -163,7 +163,20 @@ export async function syncCatalogue() {
       errors: z.number(),
       message: z.string(),
     }),
-    { method: "POST", timeoutMs: 120_000 },
+    { method: "POST", timeoutMs: 180_000 },
+  );
+}
+
+export async function syncWatchmodeAvailability(region = "US") {
+  return apiRequest(
+    `/api/v1/admin/catalogue/watchmode-sync?region=${encodeURIComponent(region)}&limit=40`,
+    z.object({
+      imported: z.number(),
+      updated: z.number(),
+      errors: z.number(),
+      message: z.string(),
+    }),
+    { method: "POST", timeoutMs: 180_000 },
   );
 }
 
