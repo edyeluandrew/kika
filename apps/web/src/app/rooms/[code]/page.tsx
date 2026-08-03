@@ -32,7 +32,7 @@ function RoomLobby() {
   const [error, setError] = useState<string | null>(null);
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
   const [playbackBusy, setPlaybackBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -111,14 +111,56 @@ function RoomLobby() {
     }
   }
 
-  async function onCopy() {
-    const url = `${window.location.origin}/rooms/${code}`;
+  function inviteUrl() {
+    // Prefer live production URL so pasted invites always open for friends.
+    return `https://kika-peach.vercel.app/rooms/${code}`;
+  }
+
+  async function copyText(text: string): Promise<boolean> {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
     } catch {
-      setError("Could not copy link");
+      // fall through to textarea fallback
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function onCopyLink() {
+    const url = inviteUrl();
+    const ok = await copyText(url);
+    if (ok) {
+      setCopied("link");
+      window.setTimeout(() => setCopied(null), 2500);
+      setError(null);
+    } else {
+      setError("Could not copy — select the link below and copy manually.");
+    }
+  }
+
+  async function onCopyCode() {
+    const ok = await copyText(code);
+    if (ok) {
+      setCopied("code");
+      window.setTimeout(() => setCopied(null), 2500);
+      setError(null);
+    } else {
+      setError("Could not copy code — select it and copy manually.");
     }
   }
 
@@ -200,13 +242,35 @@ function RoomLobby() {
             sync.
           </p>
 
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-6 space-y-3">
+            <div className="rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-4 py-3">
+              <p className="text-xs uppercase tracking-wide text-[color:rgba(247,243,236,0.55)]">
+                Invite link
+              </p>
+              <p className="mt-1 break-all font-mono text-sm text-[var(--paper)] select-all">
+                {`https://kika-peach.vercel.app/rooms/${room.code}`}
+              </p>
+              <p className="mt-3 text-xs uppercase tracking-wide text-[color:rgba(247,243,236,0.55)]">
+                Or room code
+              </p>
+              <p className="mt-1 font-mono text-2xl tracking-[0.35em] text-[var(--amber)] select-all">
+                {room.code}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={() => void onCopy()}
+              onClick={() => void onCopyLink()}
               className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)]"
             >
-              {copied ? "Link copied" : "Copy invite link"}
+              {copied === "link" ? "Link copied" : "Copy invite link"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onCopyCode()}
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm text-[var(--paper)]"
+            >
+              {copied === "code" ? "Code copied" : "Copy code only"}
             </button>
             {!room.you.isMember && isOpen ? (
               <button
@@ -238,6 +302,7 @@ function RoomLobby() {
                 Close room
               </button>
             ) : null}
+            </div>
           </div>
 
           {error ? <p className="mt-4 text-sm text-red-200">{error}</p> : null}
