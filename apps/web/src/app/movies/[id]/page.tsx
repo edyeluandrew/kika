@@ -2,22 +2,30 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { MovieDetail } from "@/schemas/movies";
-import { getMovie } from "@/services/movies-api";
+import { attachYouTubeSource, getMovie, publishSource } from "@/services/movies-api";
+import { useAuthStore } from "@/stores/auth-store";
 
 export default function MovieDetailPage() {
   const params = useParams<{ id: string }>();
+  const user = useAuthStore((state) => state.user);
   const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [sourceMessage, setSourceMessage] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+
+  async function reload(id: string) {
+    const next = await getMovie(id);
+    setMovie(next);
+  }
 
   useEffect(() => {
     if (!params.id) return;
-    void getMovie(params.id)
-      .then(setMovie)
-      .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Unable to load movie");
-      });
+    void reload(params.id).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Unable to load movie");
+    });
   }, [params.id]);
 
   const playableSource = useMemo(() => {
@@ -32,7 +40,26 @@ export default function MovieDetailPage() {
     );
   }, [movie]);
 
-  if (error) {
+  async function onAttachYouTube(event: FormEvent) {
+    event.preventDefault();
+    if (!movie) return;
+    setAttaching(true);
+    setSourceMessage(null);
+    setError(null);
+    try {
+      const source = await attachYouTubeSource(movie.id, youtubeUrl);
+      await publishSource(source.id);
+      setYoutubeUrl("");
+      setSourceMessage("YouTube source published.");
+      await reload(movie.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to add YouTube source");
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  if (error && !movie) {
     return (
       <main className="flex min-h-screen items-center justify-center px-6 text-red-200">
         {error}
@@ -119,9 +146,11 @@ export default function MovieDetailPage() {
             <span className="rounded-md border border-[color:rgba(247,243,236,0.25)] px-4 py-3 text-sm text-[color:rgba(247,243,236,0.7)]">
               {movie.isPlayable ? "Watch here available" : "Metadata only for now"}
             </span>
-            <Link href="/admin" className="px-4 py-3 text-sm text-[var(--amber)]">
-              Review sources
-            </Link>
+            {user?.role === "ADMIN" ? (
+              <Link href="/admin" className="px-4 py-3 text-sm text-[var(--amber)]">
+                Manage sources
+              </Link>
+            ) : null}
           </div>
 
           {playableSource?.embedUrl ? (
@@ -140,9 +169,13 @@ export default function MovieDetailPage() {
 
           <div className="mt-10">
             <h2 className="text-lg text-[var(--sand)]">Sources</h2>
+            <p className="mt-1 text-sm text-[color:rgba(247,243,236,0.55)]">
+              Catalogue metadata comes from TMDB. Playable options (like YouTube) are attached
+              separately.
+            </p>
             {movie.sources.length === 0 ? (
               <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
-                No published sources yet. Admins can attach and approve YouTube videos.
+                No published sources yet.
               </p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm text-[var(--paper)]">
@@ -156,6 +189,30 @@ export default function MovieDetailPage() {
               </ul>
             )}
           </div>
+
+          {user?.role === "ADMIN" ? (
+            <form onSubmit={onAttachYouTube} className="mt-8 space-y-3">
+              <h3 className="text-sm text-[var(--sand)]">Add YouTube source</h3>
+              <div className="flex flex-col gap-3 md:flex-row">
+                <input
+                  value={youtubeUrl}
+                  onChange={(event) => setYoutubeUrl(event.target.value)}
+                  placeholder="Paste YouTube URL or video ID"
+                  className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={attaching}
+                  className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
+                >
+                  {attaching ? "Adding…" : "Add & publish"}
+                </button>
+              </div>
+              {sourceMessage ? <p className="text-sm text-[var(--teal)]">{sourceMessage}</p> : null}
+              {error ? <p className="text-sm text-red-200">{error}</p> : null}
+            </form>
+          ) : null}
         </section>
       </div>
     </main>

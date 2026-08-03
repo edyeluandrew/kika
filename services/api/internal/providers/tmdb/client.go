@@ -20,7 +20,7 @@ const (
 	posterSize       = "w500"
 	backdropSize     = "w1280"
 	httpTimeout      = 20 * time.Second
-	defaultPageLimit = 3
+	defaultPageLimit = 10
 )
 
 type Connector struct {

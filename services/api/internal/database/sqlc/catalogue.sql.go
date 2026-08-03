@@ -442,6 +442,27 @@ func (q *Queries) GetProviderByCode(ctx context.Context, code string) (ContentPr
 	return i, err
 }
 
+const getProviderSyncCursor = `-- name: GetProviderSyncCursor :one
+SELECT provider_id, cursor_value, last_synced_at, last_status, last_error, updated_at
+FROM provider_sync_cursors
+WHERE provider_id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetProviderSyncCursor(ctx context.Context, providerID pgtype.UUID) (ProviderSyncCursor, error) {
+	row := q.db.QueryRow(ctx, getProviderSyncCursor, providerID)
+	var i ProviderSyncCursor
+	err := row.Scan(
+		&i.ProviderID,
+		&i.CursorValue,
+		&i.LastSyncedAt,
+		&i.LastStatus,
+		&i.LastError,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getYouTubeChannelByID = `-- name: GetYouTubeChannelByID :one
 SELECT id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
 FROM youtube_channels

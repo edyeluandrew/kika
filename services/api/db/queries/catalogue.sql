@@ -83,6 +83,12 @@ SET cursor_value = EXCLUDED.cursor_value,
     updated_at = NOW()
 RETURNING *;
 
+-- name: GetProviderSyncCursor :one
+SELECT provider_id, cursor_value, last_synced_at, last_status, last_error, updated_at
+FROM provider_sync_cursors
+WHERE provider_id = $1
+LIMIT 1;
+
 -- name: CreateProviderSyncRun :one
 INSERT INTO provider_sync_runs (provider_id, status)
 VALUES ($1, 'RUNNING')

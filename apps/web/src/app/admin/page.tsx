@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { RequireAuth } from "@/features/auth/RequireAuth";
+import type { MovieSummary } from "@/schemas/movies";
 import {
   addYouTubeChannel,
   attachYouTubeSource,
   ingestYouTubeChannel,
+  listMovies,
   listPendingSources,
   listYouTubeChannels,
   publishSource,
   rejectSource,
+  syncCatalogue,
 } from "@/services/movies-api";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -23,11 +26,15 @@ function AdminPanel() {
   const [pending, setPending] = useState<Pending[]>([]);
   const [channelId, setChannelId] = useState("");
   const [channelTitle, setChannelTitle] = useState("");
-  const [movieId, setMovieId] = useState("");
+  const [movieQuery, setMovieQuery] = useState("");
+  const [movieResults, setMovieResults] = useState<MovieSummary[]>([]);
+  const [selectedMovie, setSelectedMovie] = useState<MovieSummary | null>(null);
   const [videoId, setVideoId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [searching, setSearching] = useState(false);
 
   async function refresh() {
     setLoading(true);
@@ -55,15 +62,47 @@ function AdminPanel() {
       <main className="flex min-h-screen items-center justify-center px-6 text-[var(--sand)]">
         <div className="max-w-md space-y-3 text-center">
           <p>Admin access required.</p>
-          <p className="text-sm text-[color:rgba(247,243,236,0.65)]">
-            Set your email in `ADMIN_EMAILS` on the API, then sign out and sign back in.
-          </p>
           <Link href="/account" className="text-[var(--amber)]">
             Back to account
           </Link>
         </div>
       </main>
     );
+  }
+
+  async function onSearchMovies(event: FormEvent) {
+    event.preventDefault();
+    setSearching(true);
+    setError(null);
+    try {
+      const list = await listMovies({ search: movieQuery || undefined, limit: 12, sort: "popular" });
+      setMovieResults(list.items);
+      if (list.items.length === 0) {
+        setMessage("No movies found. Try Sync more movies first.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Movie search failed");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function onAttach(event: FormEvent) {
+    event.preventDefault();
+    if (!selectedMovie) {
+      setError("Pick a movie from search results first.");
+      return;
+    }
+    setMessage(null);
+    setError(null);
+    try {
+      await attachYouTubeSource(selectedMovie.id, videoId);
+      setVideoId("");
+      setMessage(`YouTube attached to “${selectedMovie.title}” — publish it below.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to attach source");
+    }
   }
 
   async function onAddChannel(event: FormEvent) {
@@ -81,18 +120,17 @@ function AdminPanel() {
     }
   }
 
-  async function onAttach(event: FormEvent) {
-    event.preventDefault();
+  async function onSyncCatalogue() {
+    setSyncing(true);
     setMessage(null);
     setError(null);
     try {
-      await attachYouTubeSource(movieId, videoId);
-      setMovieId("");
-      setVideoId("");
-      setMessage("Source attached and waiting for review.");
-      await refresh();
+      const result = await syncCatalogue();
+      setMessage(result.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to attach source");
+      setError(err instanceof Error ? err.message : "Catalogue sync failed");
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -106,15 +144,26 @@ function AdminPanel() {
               Kika
             </Link>
             <h1 className="mt-4 font-[family-name:var(--font-display)] text-3xl text-[var(--sand)]">
-              Source review
+              Sources
             </h1>
-            <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.7)]">
-              Approve YouTube embeds before they become playable in-app.
+            <p className="mt-2 max-w-2xl text-sm text-[color:rgba(247,243,236,0.7)]">
+              TMDB fills the movie catalogue. YouTube is a playable source option you attach and
+              approve. More authentic providers (Watchmode / partners) come next for where-to-watch.
             </p>
           </div>
-          <Link href="/movies" className="text-sm text-[var(--amber)]">
-            Browse movies
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void onSyncCatalogue()}
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-4 py-2 text-sm text-[var(--paper)] disabled:opacity-60"
+            >
+              {syncing ? "Syncing…" : "Sync more movies"}
+            </button>
+            <Link href="/movies" className="px-4 py-2 text-sm text-[var(--amber)]">
+              Browse movies
+            </Link>
+          </div>
         </header>
 
         {message ? <p className="text-sm text-[var(--teal)]">{message}</p> : null}
@@ -122,30 +171,87 @@ function AdminPanel() {
         {loading ? <p className="text-[var(--sand)]">Loading…</p> : null}
 
         <section className="space-y-4">
-          <h2 className="text-lg text-[var(--sand)]">Attach a YouTube video</h2>
-          <form onSubmit={onAttach} className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+          <h2 className="text-lg text-[var(--sand)]">Add YouTube to a movie</h2>
+          <form onSubmit={onSearchMovies} className="flex flex-col gap-3 md:flex-row">
             <input
-              value={movieId}
-              onChange={(event) => setMovieId(event.target.value)}
-              placeholder="Movie UUID"
-              className="rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
-              required
+              value={movieQuery}
+              onChange={(event) => setMovieQuery(event.target.value)}
+              placeholder="Search catalogue (e.g. Spider-Man)"
+              className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
             />
+            <button
+              type="submit"
+              disabled={searching}
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm text-[var(--paper)]"
+            >
+              {searching ? "Searching…" : "Find movie"}
+            </button>
+          </form>
+
+          {movieResults.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {movieResults.map((movie) => {
+                const selected = selectedMovie?.id === movie.id;
+                return (
+                  <button
+                    key={movie.id}
+                    type="button"
+                    onClick={() => setSelectedMovie(movie)}
+                    className={`flex gap-3 rounded-md border p-3 text-left ${
+                      selected
+                        ? "border-[var(--amber)] bg-[color:rgba(232,168,74,0.12)]"
+                        : "border-[color:rgba(247,243,236,0.12)]"
+                    }`}
+                  >
+                    {movie.posterUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={movie.posterUrl} alt="" className="h-16 w-11 rounded object-cover" />
+                    ) : (
+                      <div className="h-16 w-11 rounded bg-[color:rgba(247,243,236,0.1)]" />
+                    )}
+                    <span className="text-sm text-[var(--paper)]">
+                      <span className="block font-medium">{movie.title}</span>
+                      <span className="text-[color:rgba(247,243,236,0.6)]">
+                        {movie.releaseYear || "Year n/a"}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <form onSubmit={onAttach} className="grid gap-3 md:grid-cols-[1fr_auto]">
             <input
               value={videoId}
               onChange={(event) => setVideoId(event.target.value)}
-              placeholder="YouTube video ID or URL"
+              placeholder="YouTube URL or video ID"
               className="rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
               required
             />
-            <button type="submit" className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)]">
-              Attach
+            <button
+              type="submit"
+              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)]"
+            >
+              {selectedMovie ? `Attach to ${selectedMovie.title}` : "Attach YouTube"}
             </button>
           </form>
+          {selectedMovie ? (
+            <p className="text-sm text-[color:rgba(247,243,236,0.65)]">
+              Selected: <span className="text-[var(--paper)]">{selectedMovie.title}</span>
+            </p>
+          ) : (
+            <p className="text-sm text-[color:rgba(247,243,236,0.55)]">
+              Search and tap a movie, then paste a YouTube link. No UUIDs needed.
+            </p>
+          )}
         </section>
 
         <section className="space-y-4">
-          <h2 className="text-lg text-[var(--sand)]">Approved channels</h2>
+          <h2 className="text-lg text-[var(--sand)]">Approved channels (optional)</h2>
+          <p className="text-sm text-[color:rgba(247,243,236,0.6)]">
+            Needs `YOUTUBE_API_KEY`. Ingest matches channel uploads to catalogue titles for review.
+          </p>
           <form onSubmit={onAddChannel} className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
             <input
               value={channelId}
@@ -160,7 +266,10 @@ function AdminPanel() {
               placeholder="Display title (optional)"
               className="rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)]"
             />
-            <button type="submit" className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm text-[var(--paper)]">
+            <button
+              type="submit"
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm text-[var(--paper)]"
+            >
               Add channel
             </button>
           </form>
@@ -212,7 +321,12 @@ function AdminPanel() {
                       {source.sourceTitle || source.providerContentId}
                     </p>
                     {source.embedUrl ? (
-                      <a href={source.externalUrl || source.embedUrl} className="text-[var(--amber)]" target="_blank" rel="noreferrer">
+                      <a
+                        href={source.externalUrl || source.embedUrl}
+                        className="text-[var(--amber)]"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
                         Open on YouTube
                       </a>
                     ) : null}

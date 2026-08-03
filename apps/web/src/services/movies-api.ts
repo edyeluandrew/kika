@@ -154,4 +154,17 @@ export async function rejectSource(id: string, note?: string) {
   return data.source;
 }
 
+export async function syncCatalogue() {
+  return apiRequest(
+    "/api/v1/admin/catalogue/sync",
+    z.object({
+      imported: z.number(),
+      updated: z.number(),
+      errors: z.number(),
+      message: z.string(),
+    }),
+    { method: "POST", timeoutMs: 120_000 },
+  );
+}
+
 export type { MovieSummary };

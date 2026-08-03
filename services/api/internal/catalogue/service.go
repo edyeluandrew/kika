@@ -275,7 +275,12 @@ func (s *Service) SyncTMDB(ctx context.Context) (*SyncResult, error) {
 		genreIDs[genre.ID] = row.ID
 	}
 
-	importedMovies, nextCursor, err := s.tmdb.FetchChanges(ctx, "1")
+	cursor := "1"
+	if existing, cursorErr := s.queries.GetProviderSyncCursor(ctx, provider.ID); cursorErr == nil && strings.TrimSpace(existing.CursorValue) != "" {
+		cursor = strings.TrimSpace(existing.CursorValue)
+	}
+
+	importedMovies, nextCursor, err := s.tmdb.FetchChanges(ctx, cursor)
 	if err != nil && len(importedMovies) == 0 {
 		_, _ = s.queries.FinishProviderSyncRun(ctx, sqlc.FinishProviderSyncRunParams{
 			ID:            run.ID,
