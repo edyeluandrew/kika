@@ -163,9 +163,9 @@ function AdminPanel() {
               Catalogue & sources
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[color:rgba(247,243,236,0.7)]">
-              TMDB auto-fills thousands of movie titles (metadata). Watchmode auto-attaches real
-              Netflix / Prime / etc. watch links. Full in-app Hollywood streams need a licensed
-              partner later — YouTube is mostly trailers, so it is optional only.
+              TMDB fills the movie catalogue (target 2,000+ titles). Browse uses Load more so the
+              page stays light. East Africa watch links will come from TMDB next — Watchmode is
+              optional. YouTube is trailers-only.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

@@ -378,8 +378,8 @@ func (s *Service) BulkPopulateCatalogue(ctx context.Context) (*SyncResult, error
 		return &SyncResult{Message: "TMDB_API_KEY is not configured"}, nil
 	}
 
-	const targetCatalogueSize int64 = 800
-	const maxBatches = 8
+	const targetCatalogueSize int64 = 2200
+	const maxBatches = 12
 
 	s.seedMu.Lock()
 	defer s.seedMu.Unlock()

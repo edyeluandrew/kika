@@ -38,7 +38,7 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	catalogueHandler := catalogue.NewHandler(catalogueService)
 
 	go func() {
-		seedCtx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		seedCtx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
 		defer cancel()
 		if result, err := catalogueService.BulkPopulateCatalogue(seedCtx); err != nil {
 			logger.Warn("catalogue_bulk_populate_failed", "error", err.Error())

@@ -98,6 +98,8 @@ func parseTMDBCursor(cursor string) (listPath string, page int) {
 		listPath = "/movie/now_playing"
 	case "upcoming":
 		listPath = "/movie/upcoming"
+	case "discover":
+		listPath = "/discover/movie"
 	}
 	if parsed, err := strconv.Atoi(parts[1]); err == nil && parsed > 0 {
 		page = parsed
@@ -114,6 +116,8 @@ func formatTMDBCursor(listPath string, page int) string {
 		name = "now_playing"
 	case "/movie/upcoming":
 		name = "upcoming"
+	case "/discover/movie":
+		name = "discover"
 	}
 	return fmt.Sprintf("%s:%d", name, page)
 }
@@ -126,8 +130,10 @@ func nextTMDBList(listPath string) string {
 		return "/movie/now_playing"
 	case "/movie/now_playing":
 		return "/movie/upcoming"
+	case "/movie/upcoming":
+		return "/discover/movie"
 	default:
-		return "/movie/popular"
+		return "/discover/movie"
 	}
 }
 
@@ -139,6 +145,11 @@ func (c *Connector) fetchListPage(ctx context.Context, listPath string, page int
 	}
 	values := url.Values{}
 	values.Set("page", strconv.Itoa(page))
+	if listPath == "/discover/movie" {
+		values.Set("sort_by", "popularity.desc")
+		values.Set("include_adult", "false")
+		values.Set("language", "en-US")
+	}
 	if err := c.getJSON(ctx, listPath, values, &payload); err != nil {
 		return nil, 0, err
 	}

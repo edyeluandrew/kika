@@ -6,45 +6,90 @@ import { MovieCard } from "@/features/catalogue/MovieCard";
 import type { Genre, MovieSummary } from "@/schemas/movies";
 import { listGenres, listMovies } from "@/services/movies-api";
 
+const PAGE_SIZE = 20;
+
 export default function MoviesPage() {
   const [movies, setMovies] = useState<MovieSummary[]>([]);
   const [genres, setGenres] = useState<Genre[]>([]);
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load(nextSearch = search, nextGenre = genre) {
+  async function loadFirstPage(nextSearch = search, nextGenre = genre) {
     setLoading(true);
     setError(null);
     try {
-      const [list, genreRows] = await Promise.all([
-        listMovies({
-          search: nextSearch || undefined,
-          genre: nextGenre || undefined,
-          sort: "popular",
-          limit: 24,
-        }),
-        listGenres(),
-      ]);
+      const list = await listMovies({
+        search: nextSearch || undefined,
+        genre: nextGenre || undefined,
+        sort: "popular",
+        page: 1,
+        limit: PAGE_SIZE,
+      });
       setMovies(list.items);
-      setGenres(genreRows);
+      setPage(list.page);
+      setTotal(list.total);
+      setTotalPages(list.totalPages);
     } catch (err) {
+      setMovies([]);
+      setTotal(0);
+      setTotalPages(1);
       setError(err instanceof Error ? err.message : "Unable to load movies");
     } finally {
       setLoading(false);
     }
   }
 
+  async function loadMore() {
+    if (loadingMore || page >= totalPages) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const nextPage = page + 1;
+      const list = await listMovies({
+        search: search || undefined,
+        genre: genre || undefined,
+        sort: "popular",
+        page: nextPage,
+        limit: PAGE_SIZE,
+      });
+      setMovies((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        const merged = [...current];
+        for (const item of list.items) {
+          if (!seen.has(item.id)) merged.push(item);
+        }
+        return merged;
+      });
+      setPage(list.page);
+      setTotal(list.total);
+      setTotalPages(list.totalPages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load more movies");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   useEffect(() => {
-    void load();
+    void loadFirstPage();
+    void listGenres()
+      .then(setGenres)
+      .catch(() => setGenres([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function onSearch(event: FormEvent) {
     event.preventDefault();
-    await load(search, genre);
+    await loadFirstPage(search, genre);
   }
+
+  const hasMore = page < totalPages;
 
   return (
     <main className="relative min-h-screen overflow-hidden px-6 py-10 md:px-10">
@@ -94,21 +139,66 @@ export default function MoviesPage() {
           </button>
         </form>
 
-        {error ? <p className="mt-4 text-sm text-red-200">{error}</p> : null}
+        {error ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <p className="text-sm text-red-200">{error}</p>
+            <button
+              type="button"
+              onClick={() => void loadFirstPage()}
+              className="text-sm text-[var(--amber)] underline"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
+
+        {!loading && movies.length > 0 ? (
+          <p className="mt-6 text-sm text-[color:rgba(247,243,236,0.65)]">
+            Showing {movies.length} of {total} movies
+          </p>
+        ) : null}
 
         {loading ? (
           <p className="mt-16 text-[var(--sand)]">Loading movies…</p>
         ) : movies.length === 0 ? (
           <div className="mt-16 max-w-lg space-y-3 text-[color:rgba(247,243,236,0.75)]">
             <p>No movies in the catalogue yet.</p>
-            <p className="text-sm">Give it a moment and refresh — the catalogue fills itself on first visit.</p>
+            <p className="text-sm">
+              If the API just woke up, wait a few seconds and retry. Admins can also use Fill
+              catalogue (TMDB) on /admin.
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadFirstPage()}
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-4 py-2 text-sm text-[var(--paper)]"
+            >
+              Retry
+            </button>
           </div>
         ) : (
-          <div className="mt-10 grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {movies.map((movie) => (
-              <MovieCard key={movie.id} movie={movie} />
-            ))}
-          </div>
+          <>
+            <div className="mt-6 grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {movies.map((movie) => (
+                <MovieCard key={movie.id} movie={movie} />
+              ))}
+            </div>
+            {hasMore ? (
+              <div className="mt-10 flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadMore()}
+                  className="rounded-md bg-[var(--amber)] px-6 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
+                >
+                  {loadingMore ? "Loading…" : "Load more"}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-10 text-center text-sm text-[color:rgba(247,243,236,0.55)]">
+                End of catalogue
+              </p>
+            )}
+          </>
         )}
       </div>
     </main>

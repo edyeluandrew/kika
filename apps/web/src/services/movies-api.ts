@@ -163,7 +163,7 @@ export async function syncCatalogue() {
       errors: z.number(),
       message: z.string(),
     }),
-    { method: "POST", timeoutMs: 180_000 },
+    { method: "POST", timeoutMs: 300_000 },
   );
 }
 
