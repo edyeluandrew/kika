@@ -17,26 +17,31 @@ import (
 )
 
 var (
-	ErrMovieNotFound = errors.New("movie not found")
-	ErrRoomNotFound  = errors.New("room not found")
-	ErrRoomClosed    = errors.New("room closed")
-	ErrRoomFull      = errors.New("room full")
-	ErrNotMember     = errors.New("not a room member")
-	ErrHostRequired  = errors.New("host required")
-	ErrAlreadyMember = errors.New("already a room member")
+	ErrMovieNotFound   = errors.New("movie not found")
+	ErrRoomNotFound    = errors.New("room not found")
+	ErrRoomClosed      = errors.New("room closed")
+	ErrRoomFull        = errors.New("room full")
+	ErrNotMember       = errors.New("not a room member")
+	ErrHostRequired    = errors.New("host required")
+	ErrAlreadyMember   = errors.New("already a room member")
+	ErrInvalidPlayback = errors.New("invalid playback action")
 )
 
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
+	hub     *Hub
 }
 
 func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{
 		pool:    pool,
 		queries: sqlc.New(pool),
+		hub:     NewHub(),
 	}
 }
+
+func (s *Service) Hub() *Hub { return s.hub }
 
 type MovieSummary struct {
 	ID          string  `json:"id"`
@@ -74,6 +79,7 @@ type RoomView struct {
 	Movie       MovieSummary   `json:"movie"`
 	Source      *SourceSummary `json:"source,omitempty"`
 	Members     []Member       `json:"members"`
+	Playback    PlaybackState  `json:"playback"`
 	CreatedAt   time.Time      `json:"createdAt"`
 	ClosedAt    *time.Time     `json:"closedAt,omitempty"`
 	You         YouState       `json:"you"`
@@ -134,6 +140,7 @@ func (s *Service) Create(ctx context.Context, hostUserID uuid.UUID, movieID uuid
 		return nil, err
 	}
 
+	s.hub.ensure(room.Code, uuidString(room.ID))
 	return s.buildView(ctx, room, hostUserID)
 }
 
@@ -189,6 +196,10 @@ func (s *Service) Join(ctx context.Context, userID uuid.UUID, code string) (*Roo
 		return nil, err
 	}
 
+	if user, userErr := s.queries.GetUserByID(ctx, toPgUUID(userID)); userErr == nil {
+		s.hub.BroadcastParticipant(room.Code, uuidString(room.ID), "participant.joined", userID, user.DisplayName)
+	}
+
 	return s.buildView(ctx, room, userID)
 }
 
@@ -219,10 +230,17 @@ func (s *Service) Leave(ctx context.Context, userID uuid.UUID, code string) (*Ro
 		return nil, err
 	}
 
+	displayName := "Member"
+	if user, userErr := s.queries.GetUserByID(ctx, toPgUUID(userID)); userErr == nil {
+		displayName = user.DisplayName
+		s.hub.BroadcastParticipant(room.Code, uuidString(room.ID), "participant.left", userID, displayName)
+	}
+
 	// If the host leaves an open room, close it so the lobby doesn't go orphan.
 	if member.Role == "HOST" && room.Status == "OPEN" {
 		if closed, closeErr := s.queries.CloseWatchRoom(ctx, room.ID); closeErr == nil {
 			room = closed
+			s.hub.BroadcastParticipant(room.Code, uuidString(room.ID), "room.closed", userID, displayName)
 		}
 	}
 
@@ -250,7 +268,84 @@ func (s *Service) Close(ctx context.Context, userID uuid.UUID, code string) (*Ro
 	if err != nil {
 		return nil, err
 	}
+	if user, userErr := s.queries.GetUserByID(ctx, toPgUUID(userID)); userErr == nil {
+		s.hub.BroadcastParticipant(closed.Code, uuidString(closed.ID), "room.closed", userID, user.DisplayName)
+	}
 	return s.buildView(ctx, closed, userID)
+}
+
+type PlaybackCommand struct {
+	Action     string `json:"action"`
+	PositionMs int64  `json:"positionMs"`
+}
+
+func (s *Service) ControlPlayback(ctx context.Context, userID uuid.UUID, code string, cmd PlaybackCommand) (*RoomView, error) {
+	room, err := s.queries.GetWatchRoomByCode(ctx, normalizeCode(code))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrRoomNotFound
+		}
+		return nil, err
+	}
+	if room.Status != "OPEN" {
+		return nil, ErrRoomClosed
+	}
+
+	hostID, err := fromPgUUID(room.HostUserID)
+	if err != nil || hostID != userID {
+		return nil, ErrHostRequired
+	}
+	if _, err := s.queries.GetActiveRoomMember(ctx, sqlc.GetActiveRoomMemberParams{
+		RoomID: room.ID,
+		UserID: toPgUUID(userID),
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotMember
+		}
+		return nil, err
+	}
+
+	eventType := ""
+	switch strings.ToLower(strings.TrimSpace(cmd.Action)) {
+	case "play":
+		eventType = "playback.play"
+	case "pause":
+		eventType = "playback.pause"
+	case "seek":
+		eventType = "playback.seek"
+	case "sync":
+		eventType = "playback.sync"
+	default:
+		return nil, ErrInvalidPlayback
+	}
+
+	if _, _, err := s.hub.ApplyPlayback(room.Code, uuidString(room.ID), userID, eventType, cmd.PositionMs); err != nil {
+		return nil, err
+	}
+	return s.buildView(ctx, room, userID)
+}
+
+func (s *Service) RequireActiveMember(ctx context.Context, userID uuid.UUID, code string) (sqlc.WatchRoom, error) {
+	room, err := s.queries.GetWatchRoomByCode(ctx, normalizeCode(code))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.WatchRoom{}, ErrRoomNotFound
+		}
+		return sqlc.WatchRoom{}, err
+	}
+	if room.Status != "OPEN" {
+		return sqlc.WatchRoom{}, ErrRoomClosed
+	}
+	if _, err := s.queries.GetActiveRoomMember(ctx, sqlc.GetActiveRoomMemberParams{
+		RoomID: room.ID,
+		UserID: toPgUUID(userID),
+	}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.WatchRoom{}, ErrNotMember
+		}
+		return sqlc.WatchRoom{}, err
+	}
+	return room, nil
 }
 
 func (s *Service) buildView(ctx context.Context, room sqlc.WatchRoom, viewerID uuid.UUID) (*RoomView, error) {
@@ -336,6 +431,7 @@ func (s *Service) buildView(ctx context.Context, room sqlc.WatchRoom, viewerID u
 		},
 		Source:    source,
 		Members:   members,
+		Playback:  s.hub.Snapshot(room.Code),
 		CreatedAt: room.CreatedAt.Time,
 		ClosedAt:  closedAt,
 		You:       you,

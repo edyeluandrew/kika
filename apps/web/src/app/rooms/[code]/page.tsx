@@ -4,22 +4,44 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { RequireAuth } from "@/features/auth/RequireAuth";
-import type { Room } from "@/schemas/rooms";
-import { closeRoom, getRoom, joinRoom, leaveRoom } from "@/services/rooms-api";
+import { SyncedPlayback } from "@/features/rooms/SyncedPlayback";
+import { useRoomSocket } from "@/features/rooms/useRoomSocket";
+import type { PlaybackState, Room } from "@/schemas/rooms";
+import {
+  closeRoom,
+  controlPlayback,
+  getRoom,
+  joinRoom,
+  leaveRoom,
+} from "@/services/rooms-api";
+
+const defaultPlayback: PlaybackState = {
+  status: "paused",
+  positionMs: 0,
+  updatedAt: new Date().toISOString(),
+  rate: 1,
+  version: 0,
+};
 
 function RoomLobby() {
   const params = useParams<{ code: string }>();
   const router = useRouter();
   const code = (params.code || "").toUpperCase();
   const [room, setRoom] = useState<Room | null>(null);
+  const [playback, setPlayback] = useState<PlaybackState>(defaultPlayback);
   const [error, setError] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [playbackBusy, setPlaybackBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!code) return;
     const next = await getRoom(code);
     setRoom(next);
+    if (next.playback) {
+      setPlayback(next.playback);
+    }
     setError(null);
   }, [code]);
 
@@ -30,11 +52,25 @@ function RoomLobby() {
     });
     const timer = window.setInterval(() => {
       void refresh().catch(() => {
-        /* keep last good state while polling */
+        /* keep last good state */
       });
-    }, 5000);
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [code, refresh]);
+
+  useRoomSocket(code, Boolean(room?.you.isMember && room.status === "OPEN"), {
+    onPlayback: (state) => {
+      setPlayback(state);
+      setSyncNote(null);
+    },
+    onMembersChanged: () => {
+      void refresh().catch(() => undefined);
+    },
+    onClosed: () => {
+      void refresh().catch(() => undefined);
+    },
+    onError: (message) => setSyncNote(message),
+  });
 
   async function onJoin() {
     setBusy(true);
@@ -42,6 +78,7 @@ function RoomLobby() {
     try {
       const next = await joinRoom(code);
       setRoom(next);
+      if (next.playback) setPlayback(next.playback);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to join room");
     } finally {
@@ -82,6 +119,20 @@ function RoomLobby() {
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy link");
+    }
+  }
+
+  async function onHostAction(action: "play" | "pause" | "seek" | "sync", positionMs: number) {
+    setPlaybackBusy(true);
+    setSyncNote(null);
+    try {
+      const next = await controlPlayback(code, action, positionMs);
+      setRoom(next);
+      if (next.playback) setPlayback(next.playback);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Playback control failed");
+    } finally {
+      setPlaybackBusy(false);
     }
   }
 
@@ -145,8 +196,8 @@ function RoomLobby() {
             {room.memberCount}/{room.maxMembers} here
           </p>
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[color:rgba(247,243,236,0.75)]">
-            Lobby mode for Phase 5 — share the code, gather friends. Synchronized playback comes
-            next.
+            Share the code, join the lobby, and let the host drive playback. Everyone else stays in
+            sync.
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -190,6 +241,7 @@ function RoomLobby() {
           </div>
 
           {error ? <p className="mt-4 text-sm text-red-200">{error}</p> : null}
+          {syncNote ? <p className="mt-2 text-sm text-[var(--sand)]">{syncNote}</p> : null}
 
           <div className="mt-10">
             <h2 className="text-lg text-[var(--sand)]">Who&apos;s here</h2>
@@ -211,27 +263,17 @@ function RoomLobby() {
             </ul>
           </div>
 
-          {room.source?.embedUrl ? (
-            <div className="mt-10 overflow-hidden rounded-md border border-[color:rgba(247,243,236,0.15)] bg-black">
-              <p className="px-3 py-2 text-xs text-[color:rgba(247,243,236,0.55)]">
-                Optional in-app preview (not synced yet)
-              </p>
-              <div className="aspect-video w-full">
-                <iframe
-                  title={room.source.sourceTitle || room.movie.title}
-                  src={room.source.embedUrl}
-                  className="h-full w-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                />
-              </div>
-            </div>
-          ) : (
-            <p className="mt-10 text-sm text-[color:rgba(247,243,236,0.6)]">
-              No in-app stream for this title yet — hang out in the lobby and pick where you&apos;ll
-              watch together.
-            </p>
-          )}
+          {room.you.isMember && isOpen ? (
+            <SyncedPlayback
+              embedUrl={room.source?.embedUrl}
+              isHost={room.you.isHost}
+              playback={playback}
+              onHostAction={(action, positionMs) => {
+                void onHostAction(action, positionMs);
+              }}
+              busy={playbackBusy}
+            />
+          ) : null}
         </section>
       </div>
     </main>

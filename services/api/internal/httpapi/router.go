@@ -38,7 +38,7 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey, cfg.YouTubeAPIKey, cfg.WatchmodeAPIKey)
 	catalogueHandler := catalogue.NewHandler(catalogueService)
 	roomsService := rooms.NewService(pool)
-	roomsHandler := rooms.NewHandler(roomsService)
+	roomsHandler := rooms.NewHandler(roomsService, tokenManager)
 
 	go func() {
 		seedCtx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
@@ -96,7 +96,11 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 		roomsGroup.POST("/:code/join", roomsHandler.Join)
 		roomsGroup.POST("/:code/leave", roomsHandler.Leave)
 		roomsGroup.POST("/:code/close", roomsHandler.Close)
+		roomsGroup.POST("/:code/playback", roomsHandler.Playback)
+		roomsGroup.POST("/:code/sync-ticket", roomsHandler.SyncTicket)
 	}
+
+	router.GET("/ws/rooms/:code", roomsHandler.ServeWS)
 
 	admin := router.Group("/api/v1/admin")
 	admin.Use(middleware.RequireAuth(tokenManager), middleware.RequireAdmin(authService))

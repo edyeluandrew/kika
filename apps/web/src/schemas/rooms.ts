@@ -33,6 +33,14 @@ export const roomYouSchema = z.object({
   isHost: z.boolean(),
 });
 
+export const playbackSchema = z.object({
+  status: z.enum(["playing", "paused"]).or(z.string()),
+  positionMs: z.number(),
+  updatedAt: z.string(),
+  rate: z.number(),
+  version: z.number(),
+});
+
 export const roomSchema = z.object({
   id: z.string().uuid(),
   code: z.string(),
@@ -43,6 +51,7 @@ export const roomSchema = z.object({
   movie: roomMovieSchema,
   source: roomSourceSchema.nullable().optional(),
   members: z.array(roomMemberSchema),
+  playback: playbackSchema.optional(),
   createdAt: z.string(),
   closedAt: z.string().nullable().optional(),
   you: roomYouSchema,
@@ -52,4 +61,23 @@ export const roomResponseSchema = z.object({
   room: roomSchema,
 });
 
+export const syncTicketSchema = z.object({
+  ticket: z.string(),
+  expiresAt: z.string(),
+  roomCode: z.string(),
+  wsPath: z.string(),
+});
+
+export const roomEnvelopeSchema = z.object({
+  eventId: z.string(),
+  eventType: z.string(),
+  roomId: z.string(),
+  senderId: z.string().nullable().optional(),
+  roomVersion: z.number(),
+  serverTimestamp: z.string(),
+  payload: z.record(z.unknown()).or(z.unknown()),
+});
+
 export type Room = z.infer<typeof roomSchema>;
+export type PlaybackState = z.infer<typeof playbackSchema>;
+export type RoomEnvelope = z.infer<typeof roomEnvelopeSchema>;

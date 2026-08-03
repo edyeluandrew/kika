@@ -7,20 +7,35 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/kika-app/kika/services/api/internal/auth"
 	"github.com/kika-app/kika/services/api/internal/platform"
 )
 
-type Handler struct {
-	service *Service
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	CheckOrigin: func(r *http.Request) bool {
+		return true // origin checked via ticket/auth; CORS list enforced for HTTP
+	},
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+type Handler struct {
+	service *Service
+	tokens  *auth.TokenManager
+}
+
+func NewHandler(service *Service, tokens *auth.TokenManager) *Handler {
+	return &Handler{service: service, tokens: tokens}
 }
 
 type createRoomRequest struct {
 	MovieID string `json:"movieId" binding:"required"`
+}
+
+type playbackRequest struct {
+	Action     string `json:"action" binding:"required"`
+	PositionMs int64  `json:"positionMs"`
 }
 
 func (h *Handler) Create(c *gin.Context) {
@@ -109,6 +124,95 @@ func (h *Handler) Close(c *gin.Context) {
 	platform.Success(c, http.StatusOK, gin.H{"room": room})
 }
 
+func (h *Handler) Playback(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+		return
+	}
+
+	var req playbackRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		platform.Fail(c, http.StatusBadRequest, "VALIDATION_ERROR", "action is required.", nil)
+		return
+	}
+
+	room, err := h.service.ControlPlayback(c.Request.Context(), userID, c.Param("code"), PlaybackCommand{
+		Action:     req.Action,
+		PositionMs: req.PositionMs,
+	})
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	platform.Success(c, http.StatusOK, gin.H{"room": room})
+}
+
+func (h *Handler) SyncTicket(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+		return
+	}
+
+	room, err := h.service.RequireActiveMember(c.Request.Context(), userID, c.Param("code"))
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+
+	email, _ := c.Get(auth.ContextUserEmailKey)
+	emailStr, _ := email.(string)
+	claimsName := ""
+	ticket, expiresAt, err := h.tokens.IssueAccessToken(userID, emailStr, claimsName)
+	if err != nil {
+		platform.Fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Unable to issue sync ticket.", nil)
+		return
+	}
+
+	platform.Success(c, http.StatusOK, gin.H{
+		"ticket":    ticket,
+		"expiresAt": expiresAt.UTC(),
+		"roomCode":  room.Code,
+		"wsPath":    "/ws/rooms/" + room.Code,
+	})
+}
+
+func (h *Handler) ServeWS(c *gin.Context) {
+	code := c.Param("code")
+	rawTicket := strings.TrimSpace(c.Query("ticket"))
+	if rawTicket == "" {
+		rawTicket = auth.AccessTokenFromRequest(c)
+	}
+	if rawTicket == "" {
+		platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+		return
+	}
+
+	claims, err := h.tokens.ParseAccessToken(rawTicket)
+	if err != nil {
+		platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+		return
+	}
+	userID, err := uuid.Parse(claims.UserID)
+	if err != nil {
+		platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+		return
+	}
+
+	room, err := h.service.RequireActiveMember(c.Request.Context(), userID, code)
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+
+	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return
+	}
+	h.service.Hub().Register(room.Code, uuidString(room.ID), userID, conn)
+}
+
 func currentUserID(c *gin.Context) (uuid.UUID, bool) {
 	raw, ok := c.Get(auth.ContextUserIDKey)
 	if !ok {
@@ -134,6 +238,8 @@ func (h *Handler) writeError(c *gin.Context, err error) {
 		platform.Fail(c, http.StatusForbidden, "HOST_REQUIRED", "Only the host can do that.", nil)
 	case errors.Is(err, ErrAlreadyMember):
 		platform.Fail(c, http.StatusConflict, "VALIDATION_ERROR", "Already in this room.", nil)
+	case errors.Is(err, ErrInvalidPlayback):
+		platform.Fail(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid playback action.", nil)
 	default:
 		platform.Fail(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Room request failed.", gin.H{
 			"message": err.Error(),

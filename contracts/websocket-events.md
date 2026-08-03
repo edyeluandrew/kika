@@ -1,18 +1,17 @@
 # Kika WebSocket Events
 
-Phase 1 does not expose WebSocket endpoints yet.
+Phase 6 exposes room WebSockets for participant updates and host-driven playback sync.
 
-This document defines the contract that later phases will implement.
-
-## Endpoint (planned)
+## Endpoint
 
 ```text
-wss://api.kika.app/ws/rooms/{roomCode}
+GET /ws/rooms/{roomCode}?ticket={accessJwt}
 ```
 
-## Envelope
+- Ticket is issued by `POST /api/v1/rooms/{code}/sync-ticket` (auth required).
+- Direct connection to the API origin (do not rely on the Next.js `/kika-api` proxy for WS).
 
-Every event must include:
+## Envelope
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -24,26 +23,24 @@ Every event must include:
 | `serverTimestamp` | string (RFC3339) | Server event time |
 | `payload` | object | Event-specific data |
 
-## Planned event types
+## Implemented event types (Phase 6)
 
-- `room.join`
-- `room.leave`
+- `participant.joined` / `participant.left`
 - `room.closed`
-- `participant.joined`
-- `participant.left`
-- `participant.ready`
-- `participant.not_ready`
-- `participant.buffering`
-- `participant.recovered`
-- `playback.play`
-- `playback.pause`
-- `playback.seek`
-- `playback.sync`
-- `playback.rate_changed`
-- `playback.request`
-- `playback.request_approved`
-- `playback.request_rejected`
-- `chat.message`
-- `reaction.send`
+- `playback.play` / `playback.pause` / `playback.seek` / `playback.sync`
+
+Playback payload:
+
+```json
+{ "status": "playing|paused", "positionMs": 0, "rate": 1 }
+```
+
+Host-only control: `POST /api/v1/rooms/{code}/playback` body `{ "action": "play|pause|seek|sync", "positionMs": 0 }`.
 
 Clients must ignore events with `roomVersion` older than their local room version.
+
+## Planned later
+
+- `participant.ready` / buffering recovery
+- `chat.message` / `reaction.send`
+- Redis-backed room state (Phase 8)
