@@ -219,6 +219,76 @@ func (c *Connector) FetchGenres(ctx context.Context) ([]tmdbGenre, error) {
 	return payload.Genres, nil
 }
 
+// RegionProviders holds JustWatch-powered availability for one country.
+type RegionProviders struct {
+	Region string
+	Link   string
+	Items  []ProviderOffer
+}
+
+// ProviderOffer is a flatrate/rent/buy/free offer on a streaming service.
+type ProviderOffer struct {
+	ProviderID   int
+	ProviderName string
+	LogoPath     string
+	OfferType    string // stream | rent | buy | free
+}
+
+type tmdbProviderEntry struct {
+	LogoPath        string `json:"logo_path"`
+	ProviderID      int    `json:"provider_id"`
+	ProviderName    string `json:"provider_name"`
+	DisplayPriority int    `json:"display_priority"`
+}
+
+// FetchMovieWatchProviders returns availability by country for a TMDB movie id.
+func (c *Connector) FetchMovieWatchProviders(ctx context.Context, tmdbID int64) ([]RegionProviders, error) {
+	if c.apiKey == "" {
+		return nil, fmt.Errorf("TMDB_API_KEY is not configured")
+	}
+	path := fmt.Sprintf("/movie/%d/watch/providers", tmdbID)
+	var payload struct {
+		Results map[string]struct {
+			Link     string              `json:"link"`
+			Flatrate []tmdbProviderEntry `json:"flatrate"`
+			Rent     []tmdbProviderEntry `json:"rent"`
+			Buy      []tmdbProviderEntry `json:"buy"`
+			Free     []tmdbProviderEntry `json:"free"`
+		} `json:"results"`
+	}
+	if err := c.getJSON(ctx, path, url.Values{}, &payload); err != nil {
+		return nil, err
+	}
+
+	out := make([]RegionProviders, 0)
+	for region, block := range payload.Results {
+		items := make([]ProviderOffer, 0)
+		appendOffers := func(list []tmdbProviderEntry, offerType string) {
+			for _, item := range list {
+				items = append(items, ProviderOffer{
+					ProviderID:   item.ProviderID,
+					ProviderName: item.ProviderName,
+					LogoPath:     item.LogoPath,
+					OfferType:    offerType,
+				})
+			}
+		}
+		appendOffers(block.Flatrate, "stream")
+		appendOffers(block.Free, "free")
+		appendOffers(block.Rent, "rent")
+		appendOffers(block.Buy, "buy")
+		if len(items) == 0 && strings.TrimSpace(block.Link) == "" {
+			continue
+		}
+		out = append(out, RegionProviders{
+			Region: strings.ToUpper(region),
+			Link:   strings.TrimSpace(block.Link),
+			Items:  items,
+		})
+	}
+	return out, nil
+}
+
 func (c *Connector) getJSON(ctx context.Context, path string, values url.Values, dest any) error {
 	if values == nil {
 		values = url.Values{}

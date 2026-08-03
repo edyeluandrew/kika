@@ -14,6 +14,7 @@ import {
   publishSource,
   rejectSource,
   syncCatalogue,
+  syncTMDBWatchProviders,
   syncWatchmodeAvailability,
 } from "@/services/movies-api";
 import { useAuthStore } from "@/stores/auth-store";
@@ -36,6 +37,7 @@ function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncingWatchmode, setSyncingWatchmode] = useState(false);
+  const [syncingProviders, setSyncingProviders] = useState(false);
   const [searching, setSearching] = useState(false);
 
   async function refresh() {
@@ -150,6 +152,20 @@ function AdminPanel() {
     }
   }
 
+  async function onSyncTMDBProviders() {
+    setSyncingProviders(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const result = await syncTMDBWatchProviders("UG,KE,TZ,ZA,NG");
+      setMessage(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "TMDB where-to-watch sync failed");
+    } finally {
+      setSyncingProviders(false);
+    }
+  }
+
   return (
     <main className="relative min-h-screen overflow-hidden px-6 py-10 md:px-10">
       <div className="hero-grain absolute inset-0" aria-hidden="true" />
@@ -163,9 +179,8 @@ function AdminPanel() {
               Catalogue & sources
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[color:rgba(247,243,236,0.7)]">
-              TMDB fills the movie catalogue (target 2,000+ titles). Browse uses Load more so the
-              page stays light. East Africa watch links will come from TMDB next — Watchmode is
-              optional. YouTube is trailers-only.
+              TMDB fills titles and East Africa where-to-watch links (JustWatch data). Opening a
+              movie page also lazy-loads links. Full in-app Hollywood streams need a license later.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -179,11 +194,19 @@ function AdminPanel() {
             </button>
             <button
               type="button"
+              disabled={syncingProviders}
+              onClick={() => void onSyncTMDBProviders()}
+              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-4 py-2 text-sm text-[var(--paper)] disabled:opacity-60"
+            >
+              {syncingProviders ? "Syncing EA watch…" : "Sync where to watch (EA)"}
+            </button>
+            <button
+              type="button"
               disabled={syncingWatchmode}
               onClick={() => void onSyncWatchmode()}
               className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-4 py-2 text-sm text-[var(--paper)] disabled:opacity-60"
             >
-              {syncingWatchmode ? "Syncing links…" : "Sync watch links (Watchmode)"}
+              {syncingWatchmode ? "Syncing Watchmode…" : "Sync Watchmode (optional)"}
             </button>
             <Link href="/movies" className="px-4 py-2 text-sm text-[var(--amber)]">
               Browse movies

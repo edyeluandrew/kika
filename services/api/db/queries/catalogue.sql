@@ -353,6 +353,25 @@ WHERE deleted_at IS NULL
 ORDER BY popularity DESC
 LIMIT sqlc.arg(page_limit);
 
+-- name: ListMoviesNeedingTMDBProviders :many
+SELECT id, tmdb_id, title
+FROM movies
+WHERE deleted_at IS NULL
+  AND is_published = TRUE
+  AND tmdb_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM movie_sources ms
+    JOIN content_providers cp ON cp.id = ms.provider_id
+    WHERE ms.movie_id = movies.id
+      AND ms.deleted_at IS NULL
+      AND cp.code = 'tmdb'
+      AND ms.playback_mode = 'EXTERNAL'
+      AND ms.verification_status = 'PUBLISHED'
+  )
+ORDER BY popularity DESC
+LIMIT sqlc.arg(page_limit);
+
 
 -- name: FindMoviesByTitle :many
 SELECT id, slug, title, original_title, release_year, poster_url

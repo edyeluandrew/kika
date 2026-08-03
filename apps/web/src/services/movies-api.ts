@@ -180,4 +180,17 @@ export async function syncWatchmodeAvailability(region = "US") {
   );
 }
 
+export async function syncTMDBWatchProviders(regions = "UG,KE,TZ,ZA,NG") {
+  return apiRequest(
+    `/api/v1/admin/catalogue/tmdb-providers-sync?regions=${encodeURIComponent(regions)}&limit=80`,
+    z.object({
+      imported: z.number(),
+      updated: z.number(),
+      errors: z.number(),
+      message: z.string(),
+    }),
+    { method: "POST", timeoutMs: 300_000 },
+  );
+}
+
 export type { MovieSummary };

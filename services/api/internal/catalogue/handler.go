@@ -155,6 +155,19 @@ func (h *Handler) SyncWatchmode(c *gin.Context) {
 	platform.Success(c, http.StatusOK, result)
 }
 
+func (h *Handler) SyncTMDBProviders(c *gin.Context) {
+	regionsRaw := c.DefaultQuery("regions", "UG,KE,TZ,ZA,NG")
+	regions := strings.Split(regionsRaw, ",")
+	result, err := h.service.SyncTMDBWatchProviders(c.Request.Context(), regions, queryInt(c, "limit", 80))
+	if err != nil {
+		platform.Fail(c, http.StatusBadGateway, "PROVIDER_UNAVAILABLE", "TMDB where-to-watch sync failed.", gin.H{
+			"message": err.Error(),
+		})
+		return
+	}
+	platform.Success(c, http.StatusOK, result)
+}
+
 func (h *Handler) ListYouTubeChannels(c *gin.Context) {
 	channels, err := h.service.ListYouTubeChannels(c.Request.Context())
 	if err != nil {

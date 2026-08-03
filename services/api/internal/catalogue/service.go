@@ -188,6 +188,25 @@ func (s *Service) GetMovie(ctx context.Context, id uuid.UUID) (*MovieDetail, err
 		return nil, err
 	}
 
+	// Lazy-load East Africa where-to-watch if none stored yet.
+	hasExternalTMDB := false
+	for _, src := range sources {
+		if src.ProviderCode == "tmdb" && src.PlaybackMode == "EXTERNAL" {
+			hasExternalTMDB = true
+			break
+		}
+	}
+	if !hasExternalTMDB && row.TmdbID != nil {
+		_ = s.EnsureTMDBWatchProviders(ctx, id, *row.TmdbID)
+		sources, err = s.queries.ListMovieSources(ctx, sqlc.ListMovieSourcesParams{
+			MovieID:            row.ID,
+			IncludeUnpublished: nil,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	summary := MovieSummary{
 		ID:             uuidString(row.ID),
 		Slug:           row.Slug,

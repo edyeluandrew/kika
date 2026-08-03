@@ -107,6 +107,7 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	{
 		admin.POST("/catalogue/sync", catalogueHandler.SyncTMDB)
 		admin.POST("/catalogue/watchmode-sync", catalogueHandler.SyncWatchmode)
+		admin.POST("/catalogue/tmdb-providers-sync", catalogueHandler.SyncTMDBProviders)
 		admin.GET("/youtube/channels", catalogueHandler.ListYouTubeChannels)
 		admin.POST("/youtube/channels", catalogueHandler.AddYouTubeChannel)
 		admin.POST("/youtube/channels/:id/ingest", catalogueHandler.IngestYouTubeChannel)

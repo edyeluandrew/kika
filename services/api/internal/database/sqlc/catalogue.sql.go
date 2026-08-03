@@ -752,6 +752,52 @@ func (q *Queries) ListMoviesNeedingAvailability(ctx context.Context, pageLimit i
 	return items, nil
 }
 
+const listMoviesNeedingTMDBProviders = `-- name: ListMoviesNeedingTMDBProviders :many
+SELECT id, tmdb_id, title
+FROM movies
+WHERE deleted_at IS NULL
+  AND is_published = TRUE
+  AND tmdb_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1
+    FROM movie_sources ms
+    JOIN content_providers cp ON cp.id = ms.provider_id
+    WHERE ms.movie_id = movies.id
+      AND ms.deleted_at IS NULL
+      AND cp.code = 'tmdb'
+      AND ms.playback_mode = 'EXTERNAL'
+      AND ms.verification_status = 'PUBLISHED'
+  )
+ORDER BY popularity DESC
+LIMIT $1
+`
+
+type ListMoviesNeedingTMDBProvidersRow struct {
+	ID     pgtype.UUID `json:"id"`
+	TmdbID *int64      `json:"tmdb_id"`
+	Title  string      `json:"title"`
+}
+
+func (q *Queries) ListMoviesNeedingTMDBProviders(ctx context.Context, pageLimit int32) ([]ListMoviesNeedingTMDBProvidersRow, error) {
+	rows, err := q.db.Query(ctx, listMoviesNeedingTMDBProviders, pageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMoviesNeedingTMDBProvidersRow{}
+	for rows.Next() {
+		var i ListMoviesNeedingTMDBProvidersRow
+		if err := rows.Scan(&i.ID, &i.TmdbID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingMovieSources = `-- name: ListPendingMovieSources :many
 SELECT
     ms.id,

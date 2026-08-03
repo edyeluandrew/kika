@@ -203,8 +203,8 @@ export default function MovieDetailPage() {
           <div className="mt-10">
             <h2 className="text-lg text-[var(--sand)]">Where to watch</h2>
             <p className="mt-1 text-sm text-[color:rgba(247,243,236,0.55)]">
-              Titles come from TMDB. Watch links come from authentic providers (Watchmode) when
-              available.
+              Streaming availability via TMDB / JustWatch for East Africa (UG, KE, TZ) and nearby.
+              Opens outside Kika — not full in-app playback.
             </p>
             {externalSources.length > 0 ? (
               <div className="mt-4 flex flex-wrap gap-2">
@@ -222,9 +222,12 @@ export default function MovieDetailPage() {
               </div>
             ) : (
               <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
-                No streaming links yet. Admins can sync Watchmode availability.
+                No streaming links for this title in UG/KE/TZ yet (or still loading on first open).
               </p>
             )}
+            <p className="mt-3 text-xs text-[color:rgba(247,243,236,0.45)]">
+              Data from JustWatch via TMDB.
+            </p>
           </div>
 
           {user?.role === "ADMIN" ? (
