@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RequireAuth } from "@/features/auth/RequireAuth";
+import { extractRoomCode } from "@/features/rooms/extractRoomCode";
 import { joinRoom } from "@/services/rooms-api";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -11,9 +12,11 @@ function AccountContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-  const [joinCode, setJoinCode] = useState("");
+  const [joinInput, setJoinInput] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+
+  const parsedCode = extractRoomCode(joinInput);
 
   async function onLogout() {
     await logout();
@@ -22,8 +25,11 @@ function AccountContent() {
 
   async function onJoinRoom(event: FormEvent) {
     event.preventDefault();
-    const code = joinCode.trim().toUpperCase();
-    if (!code) return;
+    const code = extractRoomCode(joinInput);
+    if (!code) {
+      setJoinError("Paste the full invite link or a 6-character room code.");
+      return;
+    }
     setJoining(true);
     setJoinError(null);
     try {
@@ -50,7 +56,7 @@ function AccountContent() {
           Your account
         </h1>
         <p className="mt-3 text-[color:rgba(247,243,236,0.72)]">
-          Create a room from any movie, or join with a 6-character code.
+          Create a room from any movie, or join with a code / invite link.
         </p>
 
         <dl className="mt-10 space-y-4 text-sm">
@@ -74,22 +80,31 @@ function AccountContent() {
 
         <form onSubmit={onJoinRoom} className="mt-10 space-y-3">
           <h2 className="text-lg text-[var(--sand)]">Join a room</h2>
+          <p className="text-sm text-[color:rgba(247,243,236,0.55)]">
+            Paste the invite link or just the 6-letter code (e.g. VPGBN5).
+          </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <input
-              value={joinCode}
-              onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
-              placeholder="Room code (e.g. AB12CD)"
-              maxLength={6}
-              className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 tracking-widest text-[var(--paper)] uppercase outline-none focus:border-[var(--teal)]"
+              value={joinInput}
+              onChange={(event) => setJoinInput(event.target.value)}
+              placeholder="https://kika-peach.vercel.app/rooms/… or VPGBN5"
+              className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 text-[var(--paper)] outline-none focus:border-[var(--teal)]"
+              autoComplete="off"
+              spellCheck={false}
             />
             <button
               type="submit"
-              disabled={joining || joinCode.trim().length < 6}
+              disabled={joining || !parsedCode}
               className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
             >
               {joining ? "Joining…" : "Join"}
             </button>
           </div>
+          {parsedCode ? (
+            <p className="text-sm text-[var(--teal)]">
+              Detected room code: <span className="font-mono tracking-widest">{parsedCode}</span>
+            </p>
+          ) : null}
           {joinError ? <p className="text-sm text-red-200">{joinError}</p> : null}
         </form>
 
