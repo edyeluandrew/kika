@@ -4,6 +4,7 @@ export const userSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
   displayName: z.string(),
+  role: z.enum(["USER", "ADMIN"]).default("USER"),
   countryCode: z.string().nullable().optional(),
   createdAt: z.string(),
 });

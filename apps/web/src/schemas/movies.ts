@@ -33,6 +33,8 @@ export const movieSourceSchema = z.object({
   synchronizationSupported: z.boolean(),
   verified: z.boolean(),
   verificationStatus: z.string(),
+  sourceTitle: z.string().nullable().optional(),
+  channelId: z.string().nullable().optional(),
 });
 
 export const movieDetailSchema = movieSummarySchema.extend({

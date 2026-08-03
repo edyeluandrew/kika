@@ -210,14 +210,17 @@ function Invoke-DbDown {
 
 function Invoke-DbMigrate {
     Ensure-Command -Name "migrate" -InstallHint "Install with: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest"
+    Import-DotEnv (Join-Path $ApiDir ".env")
     $databaseUrl = Get-DatabaseUrl
-    & migrate -path $Migrations -database $databaseUrl up
+    Push-Location $Root
+    try { & migrate -path "./services/api/db/migrations" -database $databaseUrl up } finally { Pop-Location }
 }
 
 function Invoke-DbMigrateDown {
     Ensure-Command -Name "migrate" -InstallHint "Install with: go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest"
     $databaseUrl = Get-DatabaseUrl
-    & migrate -path $Migrations -database $databaseUrl down 1
+    Push-Location $Root
+    try { & migrate -path "./services/api/db/migrations" -database $databaseUrl down 1 } finally { Pop-Location }
 }
 
 function Invoke-Sqlc {

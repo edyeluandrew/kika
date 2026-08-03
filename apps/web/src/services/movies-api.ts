@@ -59,17 +59,99 @@ export async function listGenres(): Promise<Genre[]> {
   return data.genres;
 }
 
-export async function syncCatalogue() {
+const youtubeChannelSchema = z.object({
+  id: z.string().uuid(),
+  youtubeChannelId: z.string(),
+  title: z.string(),
+  uploadsPlaylistId: z.string().nullable().optional(),
+  isApproved: z.boolean(),
+  lastIngestedAt: z.string().nullable().optional(),
+});
+
+const pendingSourceSchema = z.object({
+  id: z.string().uuid(),
+  movieId: z.string().uuid().optional(),
+  movieTitle: z.string().optional(),
+  moviePosterUrl: z.string().nullable().optional(),
+  providerCode: z.string(),
+  providerName: z.string(),
+  providerContentId: z.string(),
+  playbackMode: z.string(),
+  embedUrl: z.string().nullable().optional(),
+  externalUrl: z.string().nullable().optional(),
+  embeddingAllowed: z.boolean(),
+  synchronizationSupported: z.boolean(),
+  verified: z.boolean(),
+  verificationStatus: z.string(),
+  sourceTitle: z.string().nullable().optional(),
+  channelId: z.string().nullable().optional(),
+});
+
+export async function listYouTubeChannels() {
+  const data = await apiRequest(
+    "/api/v1/admin/youtube/channels",
+    z.object({ channels: z.array(youtubeChannelSchema) }),
+  );
+  return data.channels;
+}
+
+export async function addYouTubeChannel(channelId: string, title?: string) {
+  const data = await apiRequest(
+    "/api/v1/admin/youtube/channels",
+    z.object({ channel: youtubeChannelSchema }),
+    { method: "POST", body: { channelId, title } },
+  );
+  return data.channel;
+}
+
+export async function ingestYouTubeChannel(id: string) {
   return apiRequest(
-    "/api/v1/admin/catalogue/sync",
+    `/api/v1/admin/youtube/channels/${id}/ingest`,
     z.object({
-      imported: z.number(),
-      updated: z.number(),
+      matched: z.number(),
+      skipped: z.number(),
       errors: z.number(),
       message: z.string(),
     }),
     { method: "POST" },
   );
+}
+
+export async function attachYouTubeSource(movieId: string, youtubeVideoId: string) {
+  const data = await apiRequest(
+    "/api/v1/admin/sources/attach",
+    z.object({ source: pendingSourceSchema }),
+    { method: "POST", body: { movieId, youtubeVideoId } },
+  );
+  return data.source;
+}
+
+export async function listPendingSources() {
+  return apiRequest(
+    "/api/v1/admin/sources/pending",
+    z.object({
+      items: z.array(pendingSourceSchema),
+      total: z.number(),
+    }),
+  );
+}
+
+export async function publishSource(id: string, note?: string) {
+  const data = await apiRequest(
+    `/api/v1/admin/sources/${id}/publish`,
+    z.object({ source: pendingSourceSchema }),
+    { method: "POST", body: { note } },
+  );
+  return data.source;
+}
+
+export async function rejectSource(id: string, note?: string) {
+  const data = await apiRequest(
+    `/api/v1/admin/sources/${id}/reject`,
+    z.object({ source: pendingSourceSchema }),
+    { method: "POST", body: { note } },
+  );
+  return data.source;
 }
 
 export type { MovieSummary };

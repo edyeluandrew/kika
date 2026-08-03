@@ -108,6 +108,8 @@ type MovieSource struct {
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt                pgtype.Timestamptz `json:"deleted_at"`
+	SourceTitle              *string            `json:"source_title"`
+	ChannelID                *string            `json:"channel_id"`
 }
 
 type MovieSourceRegion struct {
@@ -174,6 +176,16 @@ type SchemaMigrationsMetum struct {
 	AppliedAt     pgtype.Timestamptz `json:"applied_at"`
 }
 
+type SourceReviewEvent struct {
+	ID          pgtype.UUID        `json:"id"`
+	SourceID    pgtype.UUID        `json:"source_id"`
+	ActorUserID pgtype.UUID        `json:"actor_user_id"`
+	FromStatus  *string            `json:"from_status"`
+	ToStatus    string             `json:"to_status"`
+	Note        *string            `json:"note"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID           pgtype.UUID        `json:"id"`
 	Email        string             `json:"email"`
@@ -183,6 +195,7 @@ type User struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt    pgtype.Timestamptz `json:"deleted_at"`
+	Role         string             `json:"role"`
 }
 
 type UserSession struct {
@@ -194,4 +207,15 @@ type UserSession struct {
 	IpAddress      *string            `json:"ip_address"`
 	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type YoutubeChannel struct {
+	ID                pgtype.UUID        `json:"id"`
+	YoutubeChannelID  string             `json:"youtube_channel_id"`
+	Title             string             `json:"title"`
+	UploadsPlaylistID *string            `json:"uploads_playlist_id"`
+	IsApproved        bool               `json:"is_approved"`
+	LastIngestedAt    pgtype.Timestamptz `json:"last_ingested_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }

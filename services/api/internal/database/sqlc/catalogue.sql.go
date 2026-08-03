@@ -24,6 +24,20 @@ func (q *Queries) CountMovies(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const countPendingMovieSources = `-- name: CountPendingMovieSources :one
+SELECT COUNT(*)::bigint
+FROM movie_sources
+WHERE deleted_at IS NULL
+  AND verification_status = 'PENDING_REVIEW'
+`
+
+func (q *Queries) CountPendingMovieSources(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingMovieSources)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPublishedMovies = `-- name: CountPublishedMovies :one
 SELECT COUNT(*)::bigint
 FROM movies m
@@ -127,6 +141,55 @@ func (q *Queries) CreateProviderSyncRun(ctx context.Context, providerID pgtype.U
 		&i.Message,
 	)
 	return i, err
+}
+
+const findMoviesByTitle = `-- name: FindMoviesByTitle :many
+SELECT id, slug, title, original_title, release_year, poster_url
+FROM movies
+WHERE deleted_at IS NULL
+  AND is_published = TRUE
+  AND (
+    title ILIKE '%' || $1::text || '%'
+    OR COALESCE(original_title, '') ILIKE '%' || $1::text || '%'
+  )
+ORDER BY popularity DESC
+LIMIT 10
+`
+
+type FindMoviesByTitleRow struct {
+	ID            pgtype.UUID `json:"id"`
+	Slug          string      `json:"slug"`
+	Title         string      `json:"title"`
+	OriginalTitle *string     `json:"original_title"`
+	ReleaseYear   *int32      `json:"release_year"`
+	PosterUrl     *string     `json:"poster_url"`
+}
+
+func (q *Queries) FindMoviesByTitle(ctx context.Context, query string) ([]FindMoviesByTitleRow, error) {
+	rows, err := q.db.Query(ctx, findMoviesByTitle, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindMoviesByTitleRow{}
+	for rows.Next() {
+		var i FindMoviesByTitleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.OriginalTitle,
+			&i.ReleaseYear,
+			&i.PosterUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishProviderSyncRun = `-- name: FinishProviderSyncRun :one
@@ -277,6 +340,86 @@ func (q *Queries) GetMovieByID(ctx context.Context, id pgtype.UUID) (GetMovieByI
 	return i, err
 }
 
+const getMovieSourceByID = `-- name: GetMovieSourceByID :one
+SELECT
+    ms.id,
+    ms.movie_id,
+    ms.provider_id,
+    cp.code AS provider_code,
+    cp.name AS provider_name,
+    ms.provider_content_id,
+    ms.playback_mode,
+    ms.embed_url,
+    ms.external_url,
+    ms.embedding_allowed,
+    ms.synchronization_supported,
+    ms.verified,
+    ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
+    ms.rights_valid_from,
+    ms.rights_valid_until,
+    ms.last_verified_at,
+    ms.created_at,
+    ms.updated_at
+FROM movie_sources ms
+JOIN content_providers cp ON cp.id = ms.provider_id
+WHERE ms.id = $1
+  AND ms.deleted_at IS NULL
+LIMIT 1
+`
+
+type GetMovieSourceByIDRow struct {
+	ID                       pgtype.UUID        `json:"id"`
+	MovieID                  pgtype.UUID        `json:"movie_id"`
+	ProviderID               pgtype.UUID        `json:"provider_id"`
+	ProviderCode             string             `json:"provider_code"`
+	ProviderName             string             `json:"provider_name"`
+	ProviderContentID        string             `json:"provider_content_id"`
+	PlaybackMode             string             `json:"playback_mode"`
+	EmbedUrl                 *string            `json:"embed_url"`
+	ExternalUrl              *string            `json:"external_url"`
+	EmbeddingAllowed         bool               `json:"embedding_allowed"`
+	SynchronizationSupported bool               `json:"synchronization_supported"`
+	Verified                 bool               `json:"verified"`
+	VerificationStatus       string             `json:"verification_status"`
+	SourceTitle              *string            `json:"source_title"`
+	ChannelID                *string            `json:"channel_id"`
+	RightsValidFrom          pgtype.Timestamptz `json:"rights_valid_from"`
+	RightsValidUntil         pgtype.Timestamptz `json:"rights_valid_until"`
+	LastVerifiedAt           pgtype.Timestamptz `json:"last_verified_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetMovieSourceByID(ctx context.Context, id pgtype.UUID) (GetMovieSourceByIDRow, error) {
+	row := q.db.QueryRow(ctx, getMovieSourceByID, id)
+	var i GetMovieSourceByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.MovieID,
+		&i.ProviderID,
+		&i.ProviderCode,
+		&i.ProviderName,
+		&i.ProviderContentID,
+		&i.PlaybackMode,
+		&i.EmbedUrl,
+		&i.ExternalUrl,
+		&i.EmbeddingAllowed,
+		&i.SynchronizationSupported,
+		&i.Verified,
+		&i.VerificationStatus,
+		&i.SourceTitle,
+		&i.ChannelID,
+		&i.RightsValidFrom,
+		&i.RightsValidUntil,
+		&i.LastVerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getProviderByCode = `-- name: GetProviderByCode :one
 SELECT id, code, name, provider_type, is_active, created_at, updated_at
 FROM content_providers
@@ -299,6 +442,29 @@ func (q *Queries) GetProviderByCode(ctx context.Context, code string) (ContentPr
 	return i, err
 }
 
+const getYouTubeChannelByID = `-- name: GetYouTubeChannelByID :one
+SELECT id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+FROM youtube_channels
+WHERE id = $1
+LIMIT 1
+`
+
+func (q *Queries) GetYouTubeChannelByID(ctx context.Context, id pgtype.UUID) (YoutubeChannel, error) {
+	row := q.db.QueryRow(ctx, getYouTubeChannelByID, id)
+	var i YoutubeChannel
+	err := row.Scan(
+		&i.ID,
+		&i.YoutubeChannelID,
+		&i.Title,
+		&i.UploadsPlaylistID,
+		&i.IsApproved,
+		&i.LastIngestedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertMovieGenre = `-- name: InsertMovieGenre :exec
 INSERT INTO movie_genres (movie_id, genre_id)
 VALUES ($1, $2)
@@ -313,6 +479,41 @@ type InsertMovieGenreParams struct {
 func (q *Queries) InsertMovieGenre(ctx context.Context, arg InsertMovieGenreParams) error {
 	_, err := q.db.Exec(ctx, insertMovieGenre, arg.MovieID, arg.GenreID)
 	return err
+}
+
+const insertSourceReviewEvent = `-- name: InsertSourceReviewEvent :one
+INSERT INTO source_review_events (source_id, actor_user_id, from_status, to_status, note)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, source_id, actor_user_id, from_status, to_status, note, created_at
+`
+
+type InsertSourceReviewEventParams struct {
+	SourceID    pgtype.UUID `json:"source_id"`
+	ActorUserID pgtype.UUID `json:"actor_user_id"`
+	FromStatus  *string     `json:"from_status"`
+	ToStatus    string      `json:"to_status"`
+	Note        *string     `json:"note"`
+}
+
+func (q *Queries) InsertSourceReviewEvent(ctx context.Context, arg InsertSourceReviewEventParams) (SourceReviewEvent, error) {
+	row := q.db.QueryRow(ctx, insertSourceReviewEvent,
+		arg.SourceID,
+		arg.ActorUserID,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.Note,
+	)
+	var i SourceReviewEvent
+	err := row.Scan(
+		&i.ID,
+		&i.SourceID,
+		&i.ActorUserID,
+		&i.FromStatus,
+		&i.ToStatus,
+		&i.Note,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const listGenres = `-- name: ListGenres :many
@@ -396,6 +597,8 @@ SELECT
     ms.synchronization_supported,
     ms.verified,
     ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
     ms.rights_valid_from,
     ms.rights_valid_until,
     ms.last_verified_at,
@@ -405,10 +608,19 @@ FROM movie_sources ms
 JOIN content_providers cp ON cp.id = ms.provider_id
 WHERE ms.movie_id = $1
   AND ms.deleted_at IS NULL
+  AND (
+    $2::bool = TRUE
+    OR ms.verification_status = 'PUBLISHED'
+  )
 ORDER BY
   CASE ms.verification_status WHEN 'PUBLISHED' THEN 0 ELSE 1 END,
   ms.created_at DESC
 `
+
+type ListMovieSourcesParams struct {
+	MovieID            pgtype.UUID `json:"movie_id"`
+	IncludeUnpublished *bool       `json:"include_unpublished"`
+}
 
 type ListMovieSourcesRow struct {
 	ID                       pgtype.UUID        `json:"id"`
@@ -424,6 +636,8 @@ type ListMovieSourcesRow struct {
 	SynchronizationSupported bool               `json:"synchronization_supported"`
 	Verified                 bool               `json:"verified"`
 	VerificationStatus       string             `json:"verification_status"`
+	SourceTitle              *string            `json:"source_title"`
+	ChannelID                *string            `json:"channel_id"`
 	RightsValidFrom          pgtype.Timestamptz `json:"rights_valid_from"`
 	RightsValidUntil         pgtype.Timestamptz `json:"rights_valid_until"`
 	LastVerifiedAt           pgtype.Timestamptz `json:"last_verified_at"`
@@ -431,8 +645,8 @@ type ListMovieSourcesRow struct {
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
 }
 
-func (q *Queries) ListMovieSources(ctx context.Context, movieID pgtype.UUID) ([]ListMovieSourcesRow, error) {
-	rows, err := q.db.Query(ctx, listMovieSources, movieID)
+func (q *Queries) ListMovieSources(ctx context.Context, arg ListMovieSourcesParams) ([]ListMovieSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listMovieSources, arg.MovieID, arg.IncludeUnpublished)
 	if err != nil {
 		return nil, err
 	}
@@ -454,9 +668,108 @@ func (q *Queries) ListMovieSources(ctx context.Context, movieID pgtype.UUID) ([]
 			&i.SynchronizationSupported,
 			&i.Verified,
 			&i.VerificationStatus,
+			&i.SourceTitle,
+			&i.ChannelID,
 			&i.RightsValidFrom,
 			&i.RightsValidUntil,
 			&i.LastVerifiedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingMovieSources = `-- name: ListPendingMovieSources :many
+SELECT
+    ms.id,
+    ms.movie_id,
+    m.title AS movie_title,
+    m.poster_url AS movie_poster_url,
+    ms.provider_id,
+    cp.code AS provider_code,
+    cp.name AS provider_name,
+    ms.provider_content_id,
+    ms.playback_mode,
+    ms.embed_url,
+    ms.external_url,
+    ms.embedding_allowed,
+    ms.synchronization_supported,
+    ms.verified,
+    ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
+    ms.created_at,
+    ms.updated_at
+FROM movie_sources ms
+JOIN content_providers cp ON cp.id = ms.provider_id
+JOIN movies m ON m.id = ms.movie_id
+WHERE ms.deleted_at IS NULL
+  AND ms.verification_status = 'PENDING_REVIEW'
+ORDER BY ms.created_at ASC
+LIMIT $2 OFFSET $1
+`
+
+type ListPendingMovieSourcesParams struct {
+	PageOffset int32 `json:"page_offset"`
+	PageLimit  int32 `json:"page_limit"`
+}
+
+type ListPendingMovieSourcesRow struct {
+	ID                       pgtype.UUID        `json:"id"`
+	MovieID                  pgtype.UUID        `json:"movie_id"`
+	MovieTitle               string             `json:"movie_title"`
+	MoviePosterUrl           *string            `json:"movie_poster_url"`
+	ProviderID               pgtype.UUID        `json:"provider_id"`
+	ProviderCode             string             `json:"provider_code"`
+	ProviderName             string             `json:"provider_name"`
+	ProviderContentID        string             `json:"provider_content_id"`
+	PlaybackMode             string             `json:"playback_mode"`
+	EmbedUrl                 *string            `json:"embed_url"`
+	ExternalUrl              *string            `json:"external_url"`
+	EmbeddingAllowed         bool               `json:"embedding_allowed"`
+	SynchronizationSupported bool               `json:"synchronization_supported"`
+	Verified                 bool               `json:"verified"`
+	VerificationStatus       string             `json:"verification_status"`
+	SourceTitle              *string            `json:"source_title"`
+	ChannelID                *string            `json:"channel_id"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListPendingMovieSources(ctx context.Context, arg ListPendingMovieSourcesParams) ([]ListPendingMovieSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listPendingMovieSources, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingMovieSourcesRow{}
+	for rows.Next() {
+		var i ListPendingMovieSourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MovieID,
+			&i.MovieTitle,
+			&i.MoviePosterUrl,
+			&i.ProviderID,
+			&i.ProviderCode,
+			&i.ProviderName,
+			&i.ProviderContentID,
+			&i.PlaybackMode,
+			&i.EmbedUrl,
+			&i.ExternalUrl,
+			&i.EmbeddingAllowed,
+			&i.SynchronizationSupported,
+			&i.Verified,
+			&i.VerificationStatus,
+			&i.SourceTitle,
+			&i.ChannelID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -644,6 +957,71 @@ func (q *Queries) ListPublishedMovies(ctx context.Context, arg ListPublishedMovi
 	return items, nil
 }
 
+const listYouTubeChannels = `-- name: ListYouTubeChannels :many
+SELECT id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+FROM youtube_channels
+ORDER BY title ASC
+`
+
+func (q *Queries) ListYouTubeChannels(ctx context.Context) ([]YoutubeChannel, error) {
+	rows, err := q.db.Query(ctx, listYouTubeChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []YoutubeChannel{}
+	for rows.Next() {
+		var i YoutubeChannel
+		if err := rows.Scan(
+			&i.ID,
+			&i.YoutubeChannelID,
+			&i.Title,
+			&i.UploadsPlaylistID,
+			&i.IsApproved,
+			&i.LastIngestedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markYouTubeChannelIngested = `-- name: MarkYouTubeChannelIngested :one
+UPDATE youtube_channels
+SET last_ingested_at = NOW(),
+    uploads_playlist_id = COALESCE($2, uploads_playlist_id),
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+`
+
+type MarkYouTubeChannelIngestedParams struct {
+	ID                pgtype.UUID `json:"id"`
+	UploadsPlaylistID *string     `json:"uploads_playlist_id"`
+}
+
+func (q *Queries) MarkYouTubeChannelIngested(ctx context.Context, arg MarkYouTubeChannelIngestedParams) (YoutubeChannel, error) {
+	row := q.db.QueryRow(ctx, markYouTubeChannelIngested, arg.ID, arg.UploadsPlaylistID)
+	var i YoutubeChannel
+	err := row.Scan(
+		&i.ID,
+		&i.YoutubeChannelID,
+		&i.Title,
+		&i.UploadsPlaylistID,
+		&i.IsApproved,
+		&i.LastIngestedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const replaceMovieGenres = `-- name: ReplaceMovieGenres :exec
 DELETE FROM movie_genres WHERE movie_id = $1
 `
@@ -651,6 +1029,63 @@ DELETE FROM movie_genres WHERE movie_id = $1
 func (q *Queries) ReplaceMovieGenres(ctx context.Context, movieID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, replaceMovieGenres, movieID)
 	return err
+}
+
+const updateMovieSourceReview = `-- name: UpdateMovieSourceReview :one
+UPDATE movie_sources
+SET verification_status = $2,
+    playback_mode = $3,
+    verified = $4,
+    embedding_allowed = $5,
+    synchronization_supported = $6,
+    last_verified_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND deleted_at IS NULL
+RETURNING id, movie_id, provider_id, provider_content_id, playback_mode, embed_url, external_url, embedding_allowed, synchronization_supported, verified, verification_status, rights_valid_from, rights_valid_until, last_verified_at, created_at, updated_at, deleted_at, source_title, channel_id
+`
+
+type UpdateMovieSourceReviewParams struct {
+	ID                       pgtype.UUID `json:"id"`
+	VerificationStatus       string      `json:"verification_status"`
+	PlaybackMode             string      `json:"playback_mode"`
+	Verified                 bool        `json:"verified"`
+	EmbeddingAllowed         bool        `json:"embedding_allowed"`
+	SynchronizationSupported bool        `json:"synchronization_supported"`
+}
+
+func (q *Queries) UpdateMovieSourceReview(ctx context.Context, arg UpdateMovieSourceReviewParams) (MovieSource, error) {
+	row := q.db.QueryRow(ctx, updateMovieSourceReview,
+		arg.ID,
+		arg.VerificationStatus,
+		arg.PlaybackMode,
+		arg.Verified,
+		arg.EmbeddingAllowed,
+		arg.SynchronizationSupported,
+	)
+	var i MovieSource
+	err := row.Scan(
+		&i.ID,
+		&i.MovieID,
+		&i.ProviderID,
+		&i.ProviderContentID,
+		&i.PlaybackMode,
+		&i.EmbedUrl,
+		&i.ExternalUrl,
+		&i.EmbeddingAllowed,
+		&i.SynchronizationSupported,
+		&i.Verified,
+		&i.VerificationStatus,
+		&i.RightsValidFrom,
+		&i.RightsValidUntil,
+		&i.LastVerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.SourceTitle,
+		&i.ChannelID,
+	)
+	return i, err
 }
 
 const upsertGenreByTMDBID = `-- name: UpsertGenreByTMDBID :one
@@ -784,6 +1219,104 @@ func (q *Queries) UpsertMovieByTMDBID(ctx context.Context, arg UpsertMovieByTMDB
 	return i, err
 }
 
+const upsertMovieSource = `-- name: UpsertMovieSource :one
+INSERT INTO movie_sources (
+    movie_id,
+    provider_id,
+    provider_content_id,
+    playback_mode,
+    embed_url,
+    external_url,
+    embedding_allowed,
+    synchronization_supported,
+    verified,
+    verification_status,
+    source_title,
+    channel_id,
+    last_verified_at,
+    updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW()
+)
+ON CONFLICT (provider_id, provider_content_id) DO UPDATE
+SET
+    movie_id = EXCLUDED.movie_id,
+    playback_mode = EXCLUDED.playback_mode,
+    embed_url = EXCLUDED.embed_url,
+    external_url = EXCLUDED.external_url,
+    embedding_allowed = EXCLUDED.embedding_allowed,
+    synchronization_supported = EXCLUDED.synchronization_supported,
+    verified = EXCLUDED.verified,
+    verification_status = CASE
+        WHEN movie_sources.verification_status IN ('PUBLISHED', 'REJECTED', 'DISABLED', 'REMOVED')
+            THEN movie_sources.verification_status
+        ELSE EXCLUDED.verification_status
+    END,
+    source_title = EXCLUDED.source_title,
+    channel_id = EXCLUDED.channel_id,
+    last_verified_at = EXCLUDED.last_verified_at,
+    updated_at = NOW(),
+    deleted_at = NULL
+RETURNING id, movie_id, provider_id, provider_content_id, playback_mode, embed_url, external_url, embedding_allowed, synchronization_supported, verified, verification_status, rights_valid_from, rights_valid_until, last_verified_at, created_at, updated_at, deleted_at, source_title, channel_id
+`
+
+type UpsertMovieSourceParams struct {
+	MovieID                  pgtype.UUID        `json:"movie_id"`
+	ProviderID               pgtype.UUID        `json:"provider_id"`
+	ProviderContentID        string             `json:"provider_content_id"`
+	PlaybackMode             string             `json:"playback_mode"`
+	EmbedUrl                 *string            `json:"embed_url"`
+	ExternalUrl              *string            `json:"external_url"`
+	EmbeddingAllowed         bool               `json:"embedding_allowed"`
+	SynchronizationSupported bool               `json:"synchronization_supported"`
+	Verified                 bool               `json:"verified"`
+	VerificationStatus       string             `json:"verification_status"`
+	SourceTitle              *string            `json:"source_title"`
+	ChannelID                *string            `json:"channel_id"`
+	LastVerifiedAt           pgtype.Timestamptz `json:"last_verified_at"`
+}
+
+func (q *Queries) UpsertMovieSource(ctx context.Context, arg UpsertMovieSourceParams) (MovieSource, error) {
+	row := q.db.QueryRow(ctx, upsertMovieSource,
+		arg.MovieID,
+		arg.ProviderID,
+		arg.ProviderContentID,
+		arg.PlaybackMode,
+		arg.EmbedUrl,
+		arg.ExternalUrl,
+		arg.EmbeddingAllowed,
+		arg.SynchronizationSupported,
+		arg.Verified,
+		arg.VerificationStatus,
+		arg.SourceTitle,
+		arg.ChannelID,
+		arg.LastVerifiedAt,
+	)
+	var i MovieSource
+	err := row.Scan(
+		&i.ID,
+		&i.MovieID,
+		&i.ProviderID,
+		&i.ProviderContentID,
+		&i.PlaybackMode,
+		&i.EmbedUrl,
+		&i.ExternalUrl,
+		&i.EmbeddingAllowed,
+		&i.SynchronizationSupported,
+		&i.Verified,
+		&i.VerificationStatus,
+		&i.RightsValidFrom,
+		&i.RightsValidUntil,
+		&i.LastVerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.SourceTitle,
+		&i.ChannelID,
+	)
+	return i, err
+}
+
 const upsertProviderSyncCursor = `-- name: UpsertProviderSyncCursor :one
 INSERT INTO provider_sync_cursors (provider_id, cursor_value, last_synced_at, last_status, last_error, updated_at)
 VALUES ($1, $2, NOW(), $3, $4, NOW())
@@ -817,6 +1350,45 @@ func (q *Queries) UpsertProviderSyncCursor(ctx context.Context, arg UpsertProvid
 		&i.LastSyncedAt,
 		&i.LastStatus,
 		&i.LastError,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertYouTubeChannel = `-- name: UpsertYouTubeChannel :one
+INSERT INTO youtube_channels (youtube_channel_id, title, uploads_playlist_id, is_approved, updated_at)
+VALUES ($1, $2, $3, $4, NOW())
+ON CONFLICT (youtube_channel_id) DO UPDATE
+SET title = EXCLUDED.title,
+    uploads_playlist_id = COALESCE(EXCLUDED.uploads_playlist_id, youtube_channels.uploads_playlist_id),
+    is_approved = EXCLUDED.is_approved,
+    updated_at = NOW()
+RETURNING id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+`
+
+type UpsertYouTubeChannelParams struct {
+	YoutubeChannelID  string  `json:"youtube_channel_id"`
+	Title             string  `json:"title"`
+	UploadsPlaylistID *string `json:"uploads_playlist_id"`
+	IsApproved        bool    `json:"is_approved"`
+}
+
+func (q *Queries) UpsertYouTubeChannel(ctx context.Context, arg UpsertYouTubeChannelParams) (YoutubeChannel, error) {
+	row := q.db.QueryRow(ctx, upsertYouTubeChannel,
+		arg.YoutubeChannelID,
+		arg.Title,
+		arg.UploadsPlaylistID,
+		arg.IsApproved,
+	)
+	var i YoutubeChannel
+	err := row.Scan(
+		&i.ID,
+		&i.YoutubeChannelID,
+		&i.Title,
+		&i.UploadsPlaylistID,
+		&i.IsApproved,
+		&i.LastIngestedAt,
+		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err

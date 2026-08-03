@@ -38,3 +38,28 @@ func RequireAuth(tokens *auth.TokenManager) gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// RequireAdmin ensures the authenticated user has the ADMIN role.
+func RequireAdmin(authService *auth.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		raw, ok := c.Get(auth.ContextUserIDKey)
+		if !ok {
+			platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+			c.Abort()
+			return
+		}
+		userID, ok := raw.(uuid.UUID)
+		if !ok {
+			platform.Fail(c, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required.", nil)
+			c.Abort()
+			return
+		}
+		isAdmin, err := authService.IsAdmin(c.Request.Context(), userID)
+		if err != nil || !isAdmin {
+			platform.Fail(c, http.StatusForbidden, "FORBIDDEN", "Admin access required.", nil)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}

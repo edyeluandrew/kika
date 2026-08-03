@@ -35,3 +35,7 @@ services:
         sync: false
       - key: TMDB_API_KEY
         sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false

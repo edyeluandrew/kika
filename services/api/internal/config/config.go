@@ -29,8 +29,10 @@ type Config struct {
 	CookieSecure           bool
 	CookieDomain           string
 	AuthRateLimitPerMinute int
+	AdminEmails            []string
 
-	TMDBAPIKey string
+	TMDBAPIKey    string
+	YouTubeAPIKey string
 }
 
 // Load reads environment variables, optionally from a .env file, and validates them.
@@ -54,7 +56,9 @@ func Load() (*Config, error) {
 		CookieSecure:           getBool("COOKIE_SECURE", false),
 		CookieDomain:           getString("COOKIE_DOMAIN", ""),
 		AuthRateLimitPerMinute: getInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
+		AdminEmails:            splitCSV(getString("ADMIN_EMAILS", "")),
 		TMDBAPIKey:             strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
+		YouTubeAPIKey:          strings.TrimSpace(os.Getenv("YOUTUBE_API_KEY")),
 	}
 
 	// Render/Heroku inject PORT — prefer it when present.

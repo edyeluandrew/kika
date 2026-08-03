@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MovieDetail } from "@/schemas/movies";
 import { getMovie } from "@/services/movies-api";
 
@@ -19,6 +19,18 @@ export default function MovieDetailPage() {
         setError(err instanceof Error ? err.message : "Unable to load movie");
       });
   }, [params.id]);
+
+  const playableSource = useMemo(() => {
+    if (!movie) return null;
+    return (
+      movie.sources.find(
+        (source) =>
+          source.verificationStatus === "PUBLISHED" &&
+          source.playbackMode === "IN_APP" &&
+          Boolean(source.embedUrl),
+      ) ?? null
+    );
+  }, [movie]);
 
   if (error) {
     return (
@@ -79,7 +91,11 @@ export default function MovieDetailPage() {
             {movie.title}
           </h1>
           <p className="mt-3 text-sm text-[color:rgba(247,243,236,0.7)]">
-            {[movie.releaseYear, runtimeMinutes ? `${runtimeMinutes} min` : null, movie.voteAverage > 0 ? `★ ${movie.voteAverage.toFixed(1)}` : null]
+            {[
+              movie.releaseYear,
+              runtimeMinutes ? `${runtimeMinutes} min` : null,
+              movie.voteAverage > 0 ? `★ ${movie.voteAverage.toFixed(1)}` : null,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -103,19 +119,38 @@ export default function MovieDetailPage() {
             <span className="rounded-md border border-[color:rgba(247,243,236,0.25)] px-4 py-3 text-sm text-[color:rgba(247,243,236,0.7)]">
               {movie.isPlayable ? "Watch here available" : "Metadata only for now"}
             </span>
+            <Link href="/admin" className="px-4 py-3 text-sm text-[var(--amber)]">
+              Review sources
+            </Link>
           </div>
+
+          {playableSource?.embedUrl ? (
+            <div className="mt-10 overflow-hidden rounded-md border border-[color:rgba(247,243,236,0.15)] bg-black">
+              <div className="aspect-video w-full">
+                <iframe
+                  title={playableSource.sourceTitle || movie.title}
+                  src={playableSource.embedUrl}
+                  className="h-full w-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            </div>
+          ) : null}
 
           <div className="mt-10">
             <h2 className="text-lg text-[var(--sand)]">Sources</h2>
             {movie.sources.length === 0 ? (
               <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
-                No playable sources yet. YouTube ingestion comes in Phase 4.
+                No published sources yet. Admins can attach and approve YouTube videos.
               </p>
             ) : (
               <ul className="mt-3 space-y-2 text-sm text-[var(--paper)]">
                 {movie.sources.map((source) => (
                   <li key={source.id}>
-                    {source.providerName} · {source.playbackMode} · {source.verificationStatus}
+                    {source.providerName}
+                    {source.sourceTitle ? ` · ${source.sourceTitle}` : ""} · {source.playbackMode} ·{" "}
+                    {source.verificationStatus}
                   </li>
                 ))}
               </ul>

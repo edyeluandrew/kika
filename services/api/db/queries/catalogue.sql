@@ -305,6 +305,8 @@ SELECT
     ms.synchronization_supported,
     ms.verified,
     ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
     ms.rights_valid_from,
     ms.rights_valid_until,
     ms.last_verified_at,
@@ -314,6 +316,10 @@ FROM movie_sources ms
 JOIN content_providers cp ON cp.id = ms.provider_id
 WHERE ms.movie_id = $1
   AND ms.deleted_at IS NULL
+  AND (
+    sqlc.narg(include_unpublished)::bool = TRUE
+    OR ms.verification_status = 'PUBLISHED'
+  )
 ORDER BY
   CASE ms.verification_status WHEN 'PUBLISHED' THEN 0 ELSE 1 END,
   ms.created_at DESC;
@@ -322,3 +328,165 @@ ORDER BY
 SELECT COUNT(*)::bigint
 FROM movies
 WHERE deleted_at IS NULL;
+
+-- name: FindMoviesByTitle :many
+SELECT id, slug, title, original_title, release_year, poster_url
+FROM movies
+WHERE deleted_at IS NULL
+  AND is_published = TRUE
+  AND (
+    title ILIKE '%' || sqlc.arg(query)::text || '%'
+    OR COALESCE(original_title, '') ILIKE '%' || sqlc.arg(query)::text || '%'
+  )
+ORDER BY popularity DESC
+LIMIT 10;
+
+-- name: UpsertMovieSource :one
+INSERT INTO movie_sources (
+    movie_id,
+    provider_id,
+    provider_content_id,
+    playback_mode,
+    embed_url,
+    external_url,
+    embedding_allowed,
+    synchronization_supported,
+    verified,
+    verification_status,
+    source_title,
+    channel_id,
+    last_verified_at,
+    updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW()
+)
+ON CONFLICT (provider_id, provider_content_id) DO UPDATE
+SET
+    movie_id = EXCLUDED.movie_id,
+    playback_mode = EXCLUDED.playback_mode,
+    embed_url = EXCLUDED.embed_url,
+    external_url = EXCLUDED.external_url,
+    embedding_allowed = EXCLUDED.embedding_allowed,
+    synchronization_supported = EXCLUDED.synchronization_supported,
+    verified = EXCLUDED.verified,
+    verification_status = CASE
+        WHEN movie_sources.verification_status IN ('PUBLISHED', 'REJECTED', 'DISABLED', 'REMOVED')
+            THEN movie_sources.verification_status
+        ELSE EXCLUDED.verification_status
+    END,
+    source_title = EXCLUDED.source_title,
+    channel_id = EXCLUDED.channel_id,
+    last_verified_at = EXCLUDED.last_verified_at,
+    updated_at = NOW(),
+    deleted_at = NULL
+RETURNING *;
+
+-- name: GetMovieSourceByID :one
+SELECT
+    ms.id,
+    ms.movie_id,
+    ms.provider_id,
+    cp.code AS provider_code,
+    cp.name AS provider_name,
+    ms.provider_content_id,
+    ms.playback_mode,
+    ms.embed_url,
+    ms.external_url,
+    ms.embedding_allowed,
+    ms.synchronization_supported,
+    ms.verified,
+    ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
+    ms.rights_valid_from,
+    ms.rights_valid_until,
+    ms.last_verified_at,
+    ms.created_at,
+    ms.updated_at
+FROM movie_sources ms
+JOIN content_providers cp ON cp.id = ms.provider_id
+WHERE ms.id = $1
+  AND ms.deleted_at IS NULL
+LIMIT 1;
+
+-- name: ListPendingMovieSources :many
+SELECT
+    ms.id,
+    ms.movie_id,
+    m.title AS movie_title,
+    m.poster_url AS movie_poster_url,
+    ms.provider_id,
+    cp.code AS provider_code,
+    cp.name AS provider_name,
+    ms.provider_content_id,
+    ms.playback_mode,
+    ms.embed_url,
+    ms.external_url,
+    ms.embedding_allowed,
+    ms.synchronization_supported,
+    ms.verified,
+    ms.verification_status,
+    ms.source_title,
+    ms.channel_id,
+    ms.created_at,
+    ms.updated_at
+FROM movie_sources ms
+JOIN content_providers cp ON cp.id = ms.provider_id
+JOIN movies m ON m.id = ms.movie_id
+WHERE ms.deleted_at IS NULL
+  AND ms.verification_status = 'PENDING_REVIEW'
+ORDER BY ms.created_at ASC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountPendingMovieSources :one
+SELECT COUNT(*)::bigint
+FROM movie_sources
+WHERE deleted_at IS NULL
+  AND verification_status = 'PENDING_REVIEW';
+
+-- name: UpdateMovieSourceReview :one
+UPDATE movie_sources
+SET verification_status = $2,
+    playback_mode = $3,
+    verified = $4,
+    embedding_allowed = $5,
+    synchronization_supported = $6,
+    last_verified_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND deleted_at IS NULL
+RETURNING *;
+
+-- name: InsertSourceReviewEvent :one
+INSERT INTO source_review_events (source_id, actor_user_id, from_status, to_status, note)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING *;
+
+-- name: ListYouTubeChannels :many
+SELECT id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+FROM youtube_channels
+ORDER BY title ASC;
+
+-- name: GetYouTubeChannelByID :one
+SELECT id, youtube_channel_id, title, uploads_playlist_id, is_approved, last_ingested_at, created_at, updated_at
+FROM youtube_channels
+WHERE id = $1
+LIMIT 1;
+
+-- name: UpsertYouTubeChannel :one
+INSERT INTO youtube_channels (youtube_channel_id, title, uploads_playlist_id, is_approved, updated_at)
+VALUES ($1, $2, $3, $4, NOW())
+ON CONFLICT (youtube_channel_id) DO UPDATE
+SET title = EXCLUDED.title,
+    uploads_playlist_id = COALESCE(EXCLUDED.uploads_playlist_id, youtube_channels.uploads_playlist_id),
+    is_approved = EXCLUDED.is_approved,
+    updated_at = NOW()
+RETURNING *;
+
+-- name: MarkYouTubeChannelIngested :one
+UPDATE youtube_channels
+SET last_ingested_at = NOW(),
+    uploads_playlist_id = COALESCE(sqlc.narg(uploads_playlist_id), uploads_playlist_id),
+    updated_at = NOW()
+WHERE id = $1
+RETURNING *;

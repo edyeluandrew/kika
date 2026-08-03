@@ -46,9 +46,21 @@ function AccountContent() {
             <dt className="text-[color:rgba(247,243,236,0.55)]">Country</dt>
             <dd className="mt-1 text-lg text-[var(--paper)]">{user?.countryCode || "—"}</dd>
           </div>
+          <div>
+            <dt className="text-[color:rgba(247,243,236,0.55)]">Role</dt>
+            <dd className="mt-1 text-lg text-[var(--paper)]">{user?.role || "USER"}</dd>
+          </div>
         </dl>
 
         <div className="mt-10 flex flex-wrap gap-3">
+          {user?.role === "ADMIN" ? (
+            <Link
+              href="/admin"
+              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)]"
+            >
+              Source review
+            </Link>
+          ) : null}
           <button
             type="button"
             onClick={() => void onLogout()}
@@ -57,10 +69,10 @@ function AccountContent() {
             Sign out
           </button>
           <Link
-            href="/"
-            className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)]"
+            href="/movies"
+            className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-5 py-3 text-sm font-semibold text-[var(--paper)]"
           >
-            Back home
+            Browse movies
           </Link>
         </div>
       </div>

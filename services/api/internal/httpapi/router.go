@@ -29,12 +29,12 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 
 	healthHandler := NewHealthHandler(pool, cfg.DBHealthTimeout)
 	tokenManager := auth.NewTokenManager(cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	authService := auth.NewService(pool, tokenManager)
+	authService := auth.NewService(pool, tokenManager, cfg.AdminEmails)
 	authHandler := auth.NewHandler(authService, auth.CookieSettings{
 		Secure: cfg.CookieSecure,
 		Domain: cfg.CookieDomain,
 	})
-	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey)
+	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey, cfg.YouTubeAPIKey)
 	catalogueHandler := catalogue.NewHandler(catalogueService)
 
 	go func() {
@@ -77,11 +77,19 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	}
 
 	router.GET("/api/v1/genres", catalogueHandler.ListGenres)
-	router.POST(
-		"/api/v1/admin/catalogue/sync",
-		middleware.RequireAuth(tokenManager),
-		catalogueHandler.SyncTMDB,
-	)
+
+	admin := router.Group("/api/v1/admin")
+	admin.Use(middleware.RequireAuth(tokenManager), middleware.RequireAdmin(authService))
+	{
+		admin.POST("/catalogue/sync", catalogueHandler.SyncTMDB)
+		admin.GET("/youtube/channels", catalogueHandler.ListYouTubeChannels)
+		admin.POST("/youtube/channels", catalogueHandler.AddYouTubeChannel)
+		admin.POST("/youtube/channels/:id/ingest", catalogueHandler.IngestYouTubeChannel)
+		admin.POST("/sources/attach", catalogueHandler.AttachYouTubeSource)
+		admin.GET("/sources/pending", catalogueHandler.ListPendingSources)
+		admin.POST("/sources/:id/publish", catalogueHandler.PublishSource)
+		admin.POST("/sources/:id/reject", catalogueHandler.RejectSource)
+	}
 
 	return router
 }

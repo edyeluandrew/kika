@@ -14,20 +14,23 @@ import (
 	"github.com/kika-app/kika/services/api/internal/database/sqlc"
 	"github.com/kika-app/kika/services/api/internal/providers"
 	"github.com/kika-app/kika/services/api/internal/providers/tmdb"
+	"github.com/kika-app/kika/services/api/internal/providers/youtube"
 )
 
 type Service struct {
 	pool    *pgxpool.Pool
 	queries *sqlc.Queries
 	tmdb    *tmdb.Connector
+	youtube *youtube.Connector
 	seedMu  sync.Mutex
 }
 
-func NewService(pool *pgxpool.Pool, tmdbAPIKey string) *Service {
+func NewService(pool *pgxpool.Pool, tmdbAPIKey, youtubeAPIKey string) *Service {
 	return &Service{
 		pool:    pool,
 		queries: sqlc.New(pool),
 		tmdb:    tmdb.NewConnector(tmdbAPIKey),
+		youtube: youtube.NewConnector(youtubeAPIKey),
 	}
 }
 
@@ -64,6 +67,11 @@ type MovieSource struct {
 	SyncSupported      bool    `json:"synchronizationSupported"`
 	Verified           bool    `json:"verified"`
 	VerificationStatus string  `json:"verificationStatus"`
+	SourceTitle        *string `json:"sourceTitle,omitempty"`
+	ChannelID          *string `json:"channelId,omitempty"`
+	MovieID            string  `json:"movieId,omitempty"`
+	MovieTitle         string  `json:"movieTitle,omitempty"`
+	MoviePosterURL     *string `json:"moviePosterUrl,omitempty"`
 }
 
 type MovieDetail struct {
@@ -169,7 +177,10 @@ func (s *Service) GetMovie(ctx context.Context, id uuid.UUID) (*MovieDetail, err
 	if err != nil {
 		return nil, err
 	}
-	sources, err := s.queries.ListMovieSources(ctx, row.ID)
+	sources, err := s.queries.ListMovieSources(ctx, sqlc.ListMovieSourcesParams{
+		MovieID:            row.ID,
+		IncludeUnpublished: nil,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +214,8 @@ func (s *Service) GetMovie(ctx context.Context, id uuid.UUID) (*MovieDetail, err
 			SyncSupported:      src.SynchronizationSupported,
 			Verified:           src.Verified,
 			VerificationStatus: src.VerificationStatus,
+			SourceTitle:        src.SourceTitle,
+			ChannelID:          src.ChannelID,
 		})
 	}
 

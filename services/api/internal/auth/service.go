@@ -24,16 +24,25 @@ var (
 )
 
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
-	tokens  *TokenManager
+	pool        *pgxpool.Pool
+	queries     *sqlc.Queries
+	tokens      *TokenManager
+	adminEmails map[string]struct{}
 }
 
-func NewService(pool *pgxpool.Pool, tokens *TokenManager) *Service {
+func NewService(pool *pgxpool.Pool, tokens *TokenManager, adminEmails []string) *Service {
+	admins := make(map[string]struct{}, len(adminEmails))
+	for _, email := range adminEmails {
+		normalized := strings.ToLower(strings.TrimSpace(email))
+		if normalized != "" {
+			admins[normalized] = struct{}{}
+		}
+	}
 	return &Service{
-		pool:    pool,
-		queries: sqlc.New(pool),
-		tokens:  tokens,
+		pool:        pool,
+		queries:     sqlc.New(pool),
+		tokens:      tokens,
+		adminEmails: admins,
 	}
 }
 
@@ -41,6 +50,7 @@ type UserDTO struct {
 	ID          string  `json:"id"`
 	Email       string  `json:"email"`
 	DisplayName string  `json:"displayName"`
+	Role        string  `json:"role"`
 	CountryCode *string `json:"countryCode"`
 	CreatedAt   string  `json:"createdAt"`
 }
@@ -94,6 +104,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput, meta Sessio
 		Email:        email,
 		PasswordHash: hash,
 		DisplayName:  displayName,
+		Role:         s.roleForEmail(email),
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -119,7 +130,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput, meta Sessio
 		return nil, err
 	}
 
-	result, err := s.createSession(ctx, q, user, profile.CountryCode, meta)
+	result, err := s.createSession(ctx, q, userRecordFromCreate(user), profile.CountryCode, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +187,12 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Sessio
 	defer tx.Rollback(ctx)
 
 	q := s.queries.WithTx(tx)
-	result, err := s.createSession(ctx, q, user, country, meta)
+	record := userRecordFromEmail(user)
+	record, err = s.ensureAdminRole(ctx, q, record)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.createSession(ctx, q, record, country, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +257,12 @@ func (s *Service) Refresh(ctx context.Context, rawRefresh string, meta SessionMe
 	defer tx.Rollback(ctx)
 
 	q := s.queries.WithTx(tx)
-	result, err := s.createSession(ctx, q, user, country, meta)
+	record := userRecordFromID(user)
+	record, err = s.ensureAdminRole(ctx, q, record)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.createSession(ctx, q, record, country, meta)
 	if err != nil {
 		return nil, err
 	}
@@ -329,14 +350,33 @@ func (s *Service) Me(ctx context.Context, userID uuid.UUID) (*UserDTO, error) {
 
 	_ = s.queries.TouchUserSessionsByUser(ctx, user.ID)
 
-	dto := toUserDTO(user, country)
+	record := userRecordFromID(user)
+	record, err = s.ensureAdminRole(ctx, s.queries, record)
+	if err != nil {
+		return nil, err
+	}
+
+	dto := toUserDTO(record, country)
 	return &dto, nil
+}
+
+func (s *Service) IsAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
+	user, err := s.queries.GetUserByID(ctx, toPgUUID(userID))
+	if err != nil {
+		return false, err
+	}
+	record := userRecordFromID(user)
+	record, err = s.ensureAdminRole(ctx, s.queries, record)
+	if err != nil {
+		return false, err
+	}
+	return record.Role == "ADMIN", nil
 }
 
 func (s *Service) createSession(
 	ctx context.Context,
 	q *sqlc.Queries,
-	user sqlc.User,
+	user userRecord,
 	countryCode *string,
 	meta SessionMeta,
 ) (*AuthResult, error) {
@@ -418,7 +458,7 @@ func (s *Service) recordAuthEvent(
 	return err
 }
 
-func toUserDTO(user sqlc.User, countryCode *string) UserDTO {
+func toUserDTO(user userRecord, countryCode *string) UserDTO {
 	createdAt := ""
 	if user.CreatedAt.Valid {
 		createdAt = user.CreatedAt.Time.UTC().Format(time.RFC3339)
@@ -437,13 +477,73 @@ func toUserDTO(user sqlc.User, countryCode *string) UserDTO {
 		}
 	}
 
+	role := user.Role
+	if role == "" {
+		role = "USER"
+	}
+
 	return UserDTO{
 		ID:          id,
 		Email:       user.Email,
 		DisplayName: user.DisplayName,
+		Role:        role,
 		CountryCode: country,
 		CreatedAt:   createdAt,
 	}
+}
+
+type userRecord struct {
+	ID           pgtype.UUID
+	Email        string
+	PasswordHash string
+	DisplayName  string
+	Role         string
+	IsActive     bool
+	CreatedAt    pgtype.Timestamptz
+}
+
+func userRecordFromCreate(user sqlc.CreateUserRow) userRecord {
+	return userRecord{
+		ID: user.ID, Email: user.Email, PasswordHash: user.PasswordHash,
+		DisplayName: user.DisplayName, Role: user.Role, IsActive: user.IsActive, CreatedAt: user.CreatedAt,
+	}
+}
+
+func userRecordFromEmail(user sqlc.GetUserByEmailRow) userRecord {
+	return userRecord{
+		ID: user.ID, Email: user.Email, PasswordHash: user.PasswordHash,
+		DisplayName: user.DisplayName, Role: user.Role, IsActive: user.IsActive, CreatedAt: user.CreatedAt,
+	}
+}
+
+func userRecordFromID(user sqlc.GetUserByIDRow) userRecord {
+	return userRecord{
+		ID: user.ID, Email: user.Email, PasswordHash: user.PasswordHash,
+		DisplayName: user.DisplayName, Role: user.Role, IsActive: user.IsActive, CreatedAt: user.CreatedAt,
+	}
+}
+
+func (s *Service) roleForEmail(email string) string {
+	if _, ok := s.adminEmails[strings.ToLower(strings.TrimSpace(email))]; ok {
+		return "ADMIN"
+	}
+	return "USER"
+}
+
+func (s *Service) ensureAdminRole(ctx context.Context, q *sqlc.Queries, user userRecord) (userRecord, error) {
+	desired := s.roleForEmail(user.Email)
+	if desired != "ADMIN" || user.Role == "ADMIN" {
+		return user, nil
+	}
+	updated, err := q.UpdateUserRole(ctx, sqlc.UpdateUserRoleParams{
+		ID:   user.ID,
+		Role: "ADMIN",
+	})
+	if err != nil {
+		return user, err
+	}
+	user.Role = updated.Role
+	return user, nil
 }
 
 func optionalString(value string) *string {
