@@ -1,0 +1,128 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { MovieDetail } from "@/schemas/movies";
+import { getMovie } from "@/services/movies-api";
+
+export default function MovieDetailPage() {
+  const params = useParams<{ id: string }>();
+  const [movie, setMovie] = useState<MovieDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!params.id) return;
+    void getMovie(params.id)
+      .then(setMovie)
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Unable to load movie");
+      });
+  }, [params.id]);
+
+  if (error) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-6 text-red-200">
+        {error}
+      </main>
+    );
+  }
+
+  if (!movie) {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-6 text-[var(--sand)]">
+        Loading movie…
+      </main>
+    );
+  }
+
+  const runtimeMinutes =
+    movie.runtimeSeconds && movie.runtimeSeconds > 0
+      ? Math.round(movie.runtimeSeconds / 60)
+      : null;
+
+  return (
+    <main className="relative min-h-screen overflow-hidden">
+      <div className="hero-grain absolute inset-0" aria-hidden="true" />
+      {movie.backdropUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={movie.backdropUrl}
+          alt=""
+          className="absolute inset-0 h-[55vh] w-full object-cover opacity-35"
+        />
+      ) : null}
+      <div className="absolute inset-0 bg-gradient-to-b from-[color:rgba(7,21,28,0.2)] via-[color:rgba(7,21,28,0.75)] to-[var(--cinema-deep)]" />
+
+      <div className="relative mx-auto grid w-full max-w-6xl gap-8 px-6 py-10 md:grid-cols-[240px_1fr] md:px-10 md:py-14">
+        <div>
+          <Link href="/movies" className="text-sm text-[var(--amber)]">
+            ← Back to movies
+          </Link>
+          <div className="mt-6 overflow-hidden rounded-md bg-[color:rgba(7,21,28,0.8)]">
+            {movie.posterUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={movie.posterUrl} alt={movie.title} className="w-full object-cover" />
+            ) : (
+              <div className="flex aspect-[2/3] items-center justify-center p-4 text-center text-[var(--sand)]">
+                {movie.title}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <section className="pt-8 md:pt-16">
+          <p className="font-[family-name:var(--font-display)] text-sm tracking-wide text-[var(--teal)]">
+            Kika
+          </p>
+          <h1 className="mt-2 font-[family-name:var(--font-display)] text-4xl text-[var(--paper)] md:text-5xl">
+            {movie.title}
+          </h1>
+          <p className="mt-3 text-sm text-[color:rgba(247,243,236,0.7)]">
+            {[movie.releaseYear, runtimeMinutes ? `${runtimeMinutes} min` : null, movie.voteAverage > 0 ? `★ ${movie.voteAverage.toFixed(1)}` : null]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {movie.genres && movie.genres.length > 0 ? (
+            <p className="mt-2 text-sm text-[var(--sand)]">
+              {movie.genres.map((genre) => genre.name).join(" · ")}
+            </p>
+          ) : null}
+          <p className="mt-6 max-w-2xl text-base leading-relaxed text-[color:rgba(247,243,236,0.82)]">
+            {movie.overview || "No overview available."}
+          </p>
+
+          <div className="mt-8 flex flex-wrap gap-3">
+            <button
+              type="button"
+              disabled
+              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] opacity-60"
+            >
+              Create room (Phase 5)
+            </button>
+            <span className="rounded-md border border-[color:rgba(247,243,236,0.25)] px-4 py-3 text-sm text-[color:rgba(247,243,236,0.7)]">
+              {movie.isPlayable ? "Watch here available" : "Metadata only for now"}
+            </span>
+          </div>
+
+          <div className="mt-10">
+            <h2 className="text-lg text-[var(--sand)]">Sources</h2>
+            {movie.sources.length === 0 ? (
+              <p className="mt-2 text-sm text-[color:rgba(247,243,236,0.6)]">
+                No playable sources yet. YouTube ingestion comes in Phase 4.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-2 text-sm text-[var(--paper)]">
+                {movie.sources.map((source) => (
+                  <li key={source.id}>
+                    {source.providerName} · {source.playbackMode} · {source.verificationStatus}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,203 @@
+openapi: 3.1.0
+info:
+  title: Kika API
+  version: 0.2.0
+  description: |
+    Kika REST API contract.
+    Phase 2 adds authentication endpoints.
+  contact:
+    name: Kika Platform
+servers:
+  - url: http://localhost:8080
+    description: Local development
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness probe
+      tags: [Health]
+      responses:
+        "200":
+          description: Service process is alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+  /ready:
+    get:
+      operationId: getReady
+      summary: Readiness probe
+      tags: [Health]
+      responses:
+        "200":
+          description: Service can accept traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+        "503":
+          description: Service is not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureEnvelope"
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created; auth cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+        "409":
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureEnvelope"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Sign in
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in; auth cookies set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+  /api/v1/auth/refresh:
+    post:
+      operationId: refresh
+      summary: Rotate refresh token and issue a new access token
+      tags: [Auth]
+      responses:
+        "200":
+          description: Session refreshed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke session and clear auth cookies
+      tags: [Auth]
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+  /api/v1/auth/me:
+    get:
+      operationId: getMe
+      summary: Current authenticated user
+      tags: [Auth]
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
+        "401":
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureEnvelope"
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: kika_access
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        displayName:
+          type: string
+        countryCode:
+          type: string
+          nullable: true
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    SuccessEnvelope:
+      type: object
+      required: [success, data, error, requestId]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          additionalProperties: true
+        error:
+          nullable: true
+          type: object
+        requestId:
+          type: string
+    FailureEnvelope:
+      type: object
+      required: [success, data, error, requestId]
+      properties:
+        success:
+          type: boolean
+          const: false
+        data:
+          nullable: true
+        error:
+          $ref: "#/components/schemas/APIError"
+        requestId:
+          type: string
+    APIError:
+      type: object
+      required: [code, message, details]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          nullable: true

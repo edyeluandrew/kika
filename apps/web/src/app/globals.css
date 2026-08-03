@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #10141c;
+  --ink-soft: #2a3342;
+  --paper: #f7f3ec;
+  --sand: #e8dfd0;
+  --cinema: #0b1f2a;
+  --cinema-deep: #07151c;
+  --amber: #f0a35e;
+  --teal: #2f8f8a;
+  --mist: rgba(247, 243, 236, 0.72);
+}
+
+@theme inline {
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-paper: var(--paper);
+  --color-sand: var(--sand);
+  --color-cinema: var(--cinema);
+  --color-cinema-deep: var(--cinema-deep);
+  --color-amber: var(--amber);
+  --color-teal: var(--teal);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  color: var(--paper);
+  font-family: var(--font-body), sans-serif;
+  background:
+    radial-gradient(circle at 15% 20%, rgba(240, 163, 94, 0.18), transparent 35%),
+    radial-gradient(circle at 85% 10%, rgba(47, 143, 138, 0.2), transparent 30%),
+    linear-gradient(160deg, var(--cinema-deep) 0%, var(--cinema) 45%, #122433 100%);
+  background-attachment: fixed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes grain-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-2%, -3%, 0);
+  }
+}
+
+@keyframes pulse-line {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scaleX(0.85);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+}
+
+.animate-rise {
+  animation: rise-in 700ms ease-out both;
+}
+
+.animate-rise-delay {
+  animation: rise-in 900ms ease-out 120ms both;
+}
+
+.animate-rise-late {
+  animation: rise-in 1000ms ease-out 220ms both;
+}
+
+.hero-grain::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.07) 0.6px, transparent 0.6px),
+    radial-gradient(rgba(0, 0, 0, 0.12) 0.8px, transparent 0.8px);
+  background-size: 3px 3px, 5px 5px;
+  opacity: 0.35;
+  animation: grain-drift 18s linear infinite alternate;
+  pointer-events: none;
+}
+
+.sync-line {
+  transform-origin: left center;
+  animation: pulse-line 2.8s ease-in-out infinite;
+}

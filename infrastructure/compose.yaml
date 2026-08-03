@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kika-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kika
+      POSTGRES_PASSWORD: kika
+      POSTGRES_DB: kika
+    ports:
+      - "5433:5432"
+    volumes:
+      - kika_pg_data:/var/lib/postgresql/data
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kika -d kika"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ../services/api
+      dockerfile: docker/api.Dockerfile
+    container_name: kika-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      HTTP_ADDR: :8080
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://kika:kika@postgres:5432/kika?sslmode=disable
+      CORS_ALLOWED_ORIGINS: http://localhost:3100
+      JWT_SECRET: dev-only-kika-secret-change-me-32chars
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL: 720h
+      COOKIE_SECURE: "false"
+    ports:
+      - "8080:8080"
+
+volumes:
+  kika_pg_data:

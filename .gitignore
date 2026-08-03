@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+*.exe
+*.test
+*.out
+bin/
+tmp/
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs and coverage
+*.log
+coverage/
+coverage.out
+*.coverprofile
+
+# Docker
+infrastructure/docker/data/
+
+# Misc
+*.pem
+.turbo/
+.vercel/
