@@ -1,0 +1,11 @@
+{
+  "name": "kika",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w @kika/web",
+    "dev:web": "npm run dev -w @kika/web"
+  }
+}
