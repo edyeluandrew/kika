@@ -77,7 +77,7 @@ export default function HomePage() {
         <div className="animate-rise-late mt-14 h-px w-40 bg-[var(--teal)] sync-line" />
 
         <p className="animate-rise-late mt-8 max-w-lg text-sm text-[color:rgba(247,243,236,0.65)]">
-          Browse the live catalogue — watch rooms come next.
+          Pick a movie, create a room, and invite friends with a code.
         </p>
       </section>
     </main>

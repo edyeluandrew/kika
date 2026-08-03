@@ -1,18 +1,38 @@
 "use client";
 
 import Link from "next/link";
+import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RequireAuth } from "@/features/auth/RequireAuth";
+import { joinRoom } from "@/services/rooms-api";
 import { useAuthStore } from "@/stores/auth-store";
 
 function AccountContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
+  const [joinCode, setJoinCode] = useState("");
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   async function onLogout() {
     await logout();
     router.push("/");
+  }
+
+  async function onJoinRoom(event: FormEvent) {
+    event.preventDefault();
+    const code = joinCode.trim().toUpperCase();
+    if (!code) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      const room = await joinRoom(code);
+      router.push(`/rooms/${room.code}`);
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : "Unable to join room");
+      setJoining(false);
+    }
   }
 
   return (
@@ -30,7 +50,7 @@ function AccountContent() {
           Your account
         </h1>
         <p className="mt-3 text-[color:rgba(247,243,236,0.72)]">
-          Signed in and ready for watch rooms in the next phases.
+          Create a room from any movie, or join with a 6-character code.
         </p>
 
         <dl className="mt-10 space-y-4 text-sm">
@@ -51,6 +71,27 @@ function AccountContent() {
             <dd className="mt-1 text-lg text-[var(--paper)]">{user?.role || "USER"}</dd>
           </div>
         </dl>
+
+        <form onSubmit={onJoinRoom} className="mt-10 space-y-3">
+          <h2 className="text-lg text-[var(--sand)]">Join a room</h2>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              value={joinCode}
+              onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
+              placeholder="Room code (e.g. AB12CD)"
+              maxLength={6}
+              className="flex-1 rounded-md border border-[color:rgba(247,243,236,0.2)] bg-[color:rgba(7,21,28,0.65)] px-3 py-3 tracking-widest text-[var(--paper)] uppercase outline-none focus:border-[var(--teal)]"
+            />
+            <button
+              type="submit"
+              disabled={joining || joinCode.trim().length < 6}
+              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
+            >
+              {joining ? "Joining…" : "Join"}
+            </button>
+          </div>
+          {joinError ? <p className="text-sm text-red-200">{joinError}</p> : null}
+        </form>
 
         <div className="mt-10 flex flex-wrap gap-3">
           {user?.role === "ADMIN" ? (

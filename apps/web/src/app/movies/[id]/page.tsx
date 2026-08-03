@@ -1,20 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import type { MovieDetail } from "@/schemas/movies";
 import { attachYouTubeSource, getMovie, publishSource } from "@/services/movies-api";
+import { createRoom } from "@/services/rooms-api";
 import { useAuthStore } from "@/stores/auth-store";
 
 export default function MovieDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const user = useAuthStore((state) => state.user);
+  const authStatus = useAuthStore((state) => state.status);
   const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [sourceMessage, setSourceMessage] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
 
   async function reload(id: string) {
     const next = await getMovie(id);
@@ -66,6 +70,23 @@ export default function MovieDetailPage() {
       setError(err instanceof Error ? err.message : "Unable to add YouTube source");
     } finally {
       setAttaching(false);
+    }
+  }
+
+  async function onCreateRoom() {
+    if (!movie) return;
+    if (authStatus !== "authenticated") {
+      router.push(`/login?next=/movies/${movie.id}`);
+      return;
+    }
+    setCreatingRoom(true);
+    setError(null);
+    try {
+      const room = await createRoom(movie.id);
+      router.push(`/rooms/${room.code}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create room");
+      setCreatingRoom(false);
     }
   }
 
@@ -148,10 +169,11 @@ export default function MovieDetailPage() {
           <div className="mt-8 flex flex-wrap gap-3">
             <button
               type="button"
-              disabled
-              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] opacity-60"
+              disabled={creatingRoom}
+              onClick={() => void onCreateRoom()}
+              className="rounded-md bg-[var(--amber)] px-5 py-3 text-sm font-semibold text-[var(--ink)] disabled:opacity-60"
             >
-              Create room (Phase 5)
+              {creatingRoom ? "Creating room…" : "Create room"}
             </button>
             <span className="rounded-md border border-[color:rgba(247,243,236,0.25)] px-4 py-3 text-sm text-[color:rgba(247,243,236,0.7)]">
               {movie.isPlayable ? "Watch here available" : "Metadata only for now"}
@@ -162,6 +184,7 @@ export default function MovieDetailPage() {
               </Link>
             ) : null}
           </div>
+          {error ? <p className="mt-4 text-sm text-red-200">{error}</p> : null}
 
           {playableSource?.embedUrl ? (
             <div className="mt-10 overflow-hidden rounded-md border border-[color:rgba(247,243,236,0.15)] bg-black">

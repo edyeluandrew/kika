@@ -209,6 +209,27 @@ type UserSession struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+type WatchRoom struct {
+	ID         pgtype.UUID        `json:"id"`
+	Code       string             `json:"code"`
+	MovieID    pgtype.UUID        `json:"movie_id"`
+	HostUserID pgtype.UUID        `json:"host_user_id"`
+	SourceID   pgtype.UUID        `json:"source_id"`
+	Status     string             `json:"status"`
+	MaxMembers int32              `json:"max_members"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ClosedAt   pgtype.Timestamptz `json:"closed_at"`
+}
+
+type WatchRoomMember struct {
+	ID       pgtype.UUID        `json:"id"`
+	RoomID   pgtype.UUID        `json:"room_id"`
+	UserID   pgtype.UUID        `json:"user_id"`
+	Role     string             `json:"role"`
+	JoinedAt pgtype.Timestamptz `json:"joined_at"`
+	LeftAt   pgtype.Timestamptz `json:"left_at"`
+}
+
 type YoutubeChannel struct {
 	ID                pgtype.UUID        `json:"id"`
 	YoutubeChannelID  string             `json:"youtube_channel_id"`

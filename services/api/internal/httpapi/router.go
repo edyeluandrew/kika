@@ -11,6 +11,7 @@ import (
 	"github.com/kika-app/kika/services/api/internal/catalogue"
 	"github.com/kika-app/kika/services/api/internal/config"
 	"github.com/kika-app/kika/services/api/internal/middleware"
+	"github.com/kika-app/kika/services/api/internal/rooms"
 )
 
 // NewRouter wires middleware and application routes.
@@ -36,6 +37,8 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	})
 	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey, cfg.YouTubeAPIKey, cfg.WatchmodeAPIKey)
 	catalogueHandler := catalogue.NewHandler(catalogueService)
+	roomsService := rooms.NewService(pool)
+	roomsHandler := rooms.NewHandler(roomsService)
 
 	go func() {
 		seedCtx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
@@ -84,6 +87,16 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	}
 
 	router.GET("/api/v1/genres", catalogueHandler.ListGenres)
+
+	roomsGroup := router.Group("/api/v1/rooms")
+	roomsGroup.Use(middleware.RequireAuth(tokenManager))
+	{
+		roomsGroup.POST("", roomsHandler.Create)
+		roomsGroup.GET("/:code", roomsHandler.Get)
+		roomsGroup.POST("/:code/join", roomsHandler.Join)
+		roomsGroup.POST("/:code/leave", roomsHandler.Leave)
+		roomsGroup.POST("/:code/close", roomsHandler.Close)
+	}
 
 	admin := router.Group("/api/v1/admin")
 	admin.Use(middleware.RequireAuth(tokenManager), middleware.RequireAdmin(authService))
