@@ -23,6 +23,12 @@ func ClearAuthCookies(c *gin.Context, settings CookieSettings) {
 }
 
 func setCookie(c *gin.Context, name, value string, maxAge int, settings CookieSettings) {
+	// Cross-site browsers (Vercel frontend → Render API) require SameSite=None + Secure.
+	sameSite := http.SameSiteLaxMode
+	if settings.Secure {
+		sameSite = http.SameSiteNoneMode
+	}
+
 	cookie := &http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -30,7 +36,7 @@ func setCookie(c *gin.Context, name, value string, maxAge int, settings CookieSe
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   settings.Secure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: sameSite,
 	}
 	if settings.Domain != "" {
 		cookie.Domain = settings.Domain

@@ -56,3 +56,19 @@ func TestLoadSucceedsWithDefaults(t *testing.T) {
 		t.Fatalf("unexpected access ttl: %s", cfg.AccessTokenTTL)
 	}
 }
+
+func TestLoadPrefersPORTOverHTTPAddr(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://kika:kika@localhost:5433/kika?sslmode=disable")
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("JWT_SECRET", "dev-only-secret-key-at-least-32-chars!!")
+	t.Setenv("HTTP_ADDR", ":9090")
+	t.Setenv("PORT", "10000")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.HTTPAddr != ":10000" {
+		t.Fatalf("expected PORT to win, got %s", cfg.HTTPAddr)
+	}
+}

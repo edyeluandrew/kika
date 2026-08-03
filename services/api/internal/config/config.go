@@ -57,6 +57,11 @@ func Load() (*Config, error) {
 		TMDBAPIKey:             strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
 	}
 
+	// Render/Heroku inject PORT — prefer it when present.
+	if port := strings.TrimSpace(os.Getenv("PORT")); port != "" {
+		cfg.HTTPAddr = ":" + port
+	}
+
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
