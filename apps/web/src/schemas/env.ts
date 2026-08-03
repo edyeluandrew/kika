@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 const envSchema = z.object({
-  NEXT_PUBLIC_API_BASE_URL: z.string().url().default("http://localhost:8080"),
+  // Absolute API URL (local) or same-origin proxy prefix (e.g. /kika-api on Vercel).
+  NEXT_PUBLIC_API_BASE_URL: z.string().min(1).default("http://localhost:8080"),
 });
 
 export type WebEnv = z.infer<typeof envSchema>;

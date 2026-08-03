@@ -77,7 +77,7 @@ export default function HomePage() {
         <div className="animate-rise-late mt-14 h-px w-40 bg-[var(--teal)] sync-line" />
 
         <p className="animate-rise-late mt-8 max-w-lg text-sm text-[color:rgba(247,243,236,0.65)]">
-          Phase 3 catalogue is live. Sync TMDB, browse titles, then watch rooms come next.
+          Browse the live catalogue — watch rooms come next.
         </p>
       </section>
     </main>

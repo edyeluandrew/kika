@@ -18,16 +18,18 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
 
-export async function apiRequest<T extends z.ZodTypeAny>(
+async function apiRequestOnce<T extends z.ZodTypeAny>(
   path: string,
   dataSchema: T,
   options: RequestOptions = {},
 ): Promise<z.infer<T>> {
   const { NEXT_PUBLIC_API_BASE_URL } = getWebEnv();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  const timeoutMs = options.timeoutMs ?? 45_000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const signal = options.signal ?? controller.signal;
 
   try {
@@ -66,6 +68,22 @@ export async function apiRequest<T extends z.ZodTypeAny>(
     throw new ApiError("Unable to reach the Kika API", "NETWORK_ERROR", 0);
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+export async function apiRequest<T extends z.ZodTypeAny>(
+  path: string,
+  dataSchema: T,
+  options: RequestOptions = {},
+): Promise<z.infer<T>> {
+  try {
+    return await apiRequestOnce(path, dataSchema, options);
+  } catch (error) {
+    // Render free tier cold starts can miss the first attempt.
+    if (error instanceof ApiError && error.code === "NETWORK_ERROR") {
+      return apiRequestOnce(path, dataSchema, { ...options, timeoutMs: options.timeoutMs ?? 60_000 });
+    }
+    throw error;
   }
 }
 

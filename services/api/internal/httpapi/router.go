@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -35,6 +36,16 @@ func NewRouter(cfg *config.Config, logger *slog.Logger, pool *pgxpool.Pool) *gin
 	})
 	catalogueService := catalogue.NewService(pool, cfg.TMDBAPIKey)
 	catalogueHandler := catalogue.NewHandler(catalogueService)
+
+	go func() {
+		seedCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := catalogueService.EnsureSeeded(seedCtx); err != nil {
+			logger.Warn("catalogue_auto_seed_failed", "error", err.Error())
+			return
+		}
+		logger.Info("catalogue_auto_seed_ready")
+	}()
 
 	router.GET("/health", healthHandler.Health)
 	router.GET("/ready", healthHandler.Ready)

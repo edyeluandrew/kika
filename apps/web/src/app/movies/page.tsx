@@ -4,19 +4,15 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { MovieCard } from "@/features/catalogue/MovieCard";
 import type { Genre, MovieSummary } from "@/schemas/movies";
-import { listGenres, listMovies, syncCatalogue } from "@/services/movies-api";
-import { useAuthStore } from "@/stores/auth-store";
+import { listGenres, listMovies } from "@/services/movies-api";
 
 export default function MoviesPage() {
-  const status = useAuthStore((state) => state.status);
   const [movies, setMovies] = useState<MovieSummary[]>([]);
   const [genres, setGenres] = useState<Genre[]>([]);
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
 
   async function load(nextSearch = search, nextGenre = genre) {
     setLoading(true);
@@ -50,21 +46,6 @@ export default function MoviesPage() {
     await load(search, genre);
   }
 
-  async function onSync() {
-    setSyncing(true);
-    setSyncMessage(null);
-    setError(null);
-    try {
-      const result = await syncCatalogue();
-      setSyncMessage(result.message);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sync failed");
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   return (
     <main className="relative min-h-screen overflow-hidden px-6 py-10 md:px-10">
       <div className="hero-grain absolute inset-0" aria-hidden="true" />
@@ -78,23 +59,12 @@ export default function MoviesPage() {
               Discover movies
             </h1>
             <p className="mt-2 max-w-xl text-sm text-[color:rgba(247,243,236,0.7)]">
-              Browse TMDB catalogue metadata. Playable in-app sources arrive in Phase 4.
+              Browse the catalogue. Playable in-app sources arrive next.
             </p>
           </div>
-          {status === "authenticated" ? (
-            <button
-              type="button"
-              onClick={() => void onSync()}
-              disabled={syncing}
-              className="rounded-md border border-[color:rgba(247,243,236,0.35)] px-4 py-2 text-sm font-semibold text-[var(--paper)] disabled:opacity-60"
-            >
-              {syncing ? "Syncing…" : "Sync TMDB"}
-            </button>
-          ) : (
-            <Link href="/login" className="text-sm text-[var(--amber)]">
-              Sign in to sync catalogue
-            </Link>
-          )}
+          <Link href="/account" className="text-sm text-[var(--amber)]">
+            Account
+          </Link>
         </header>
 
         <form onSubmit={onSearch} className="mt-8 flex flex-col gap-3 md:flex-row">
@@ -124,9 +94,6 @@ export default function MoviesPage() {
           </button>
         </form>
 
-        {syncMessage ? (
-          <p className="mt-4 text-sm text-[var(--teal)]">{syncMessage}</p>
-        ) : null}
         {error ? <p className="mt-4 text-sm text-red-200">{error}</p> : null}
 
         {loading ? (
@@ -134,10 +101,7 @@ export default function MoviesPage() {
         ) : movies.length === 0 ? (
           <div className="mt-16 max-w-lg space-y-3 text-[color:rgba(247,243,236,0.75)]">
             <p>No movies in the catalogue yet.</p>
-            <p className="text-sm">
-              Add your `TMDB_API_KEY` to `services/api/.env`, restart the API, sign in, then click
-              <span className="text-[var(--amber)]"> Sync TMDB</span>.
-            </p>
+            <p className="text-sm">Give it a moment and refresh — the catalogue fills itself on first visit.</p>
           </div>
         ) : (
           <div className="mt-10 grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">

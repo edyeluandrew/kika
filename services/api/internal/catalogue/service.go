@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,9 +17,10 @@ import (
 )
 
 type Service struct {
-	pool   *pgxpool.Pool
+	pool    *pgxpool.Pool
 	queries *sqlc.Queries
-	tmdb   *tmdb.Connector
+	tmdb    *tmdb.Connector
+	seedMu  sync.Mutex
 }
 
 func NewService(pool *pgxpool.Pool, tmdbAPIKey string) *Service {
@@ -102,6 +104,11 @@ type SyncResult struct {
 
 func (s *Service) ListMovies(ctx context.Context, filters ListFilters) (*ListResult, error) {
 	filters = normalizeFilters(filters)
+
+	// First visitors should see movies without pressing a Sync button.
+	if filters.Search == "" && filters.Genre == "" && filters.Page <= 1 {
+		_ = s.EnsureSeeded(ctx)
+	}
 
 	params := sqlc.ListPublishedMoviesParams{
 		Search:       optionalSearch(filters.Search),
@@ -317,6 +324,10 @@ func (s *Service) SyncTMDB(ctx context.Context) (*SyncResult, error) {
 }
 
 func (s *Service) EnsureSeeded(ctx context.Context) error {
+	if strings.TrimSpace(s.tmdb.APIKey()) == "" {
+		return nil
+	}
+
 	count, err := s.queries.CountMovies(ctx)
 	if err != nil {
 		return err
@@ -324,6 +335,18 @@ func (s *Service) EnsureSeeded(ctx context.Context) error {
 	if count > 0 {
 		return nil
 	}
+
+	s.seedMu.Lock()
+	defer s.seedMu.Unlock()
+
+	count, err = s.queries.CountMovies(ctx)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+
 	_, err = s.SyncTMDB(ctx)
 	return err
 }

@@ -43,6 +43,8 @@ func NewConnector(apiKey string) *Connector {
 
 func (c *Connector) Name() string { return "tmdb" }
 
+func (c *Connector) APIKey() string { return c.apiKey }
+
 func (c *Connector) FetchChanges(ctx context.Context, cursor string) ([]providers.ImportedMovie, string, error) {
 	if c.apiKey == "" {
 		return nil, cursor, fmt.Errorf("TMDB_API_KEY is not configured")
